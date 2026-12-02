@@ -144,6 +144,32 @@ def time_cues(ws: list[Word], groups, rules: Rules, fps: Fraction, caps: dict[in
     return cues
 
 
+def linger(cues: list[Cue], speech_ends: list[float | None], rules: Rules, fps) -> list[Cue]:
+    """Each cue's end, never its start, lines or count: it stays up `linger_s` after `speech_ends[k]` (its speech's end, None for a cue with none of its own), and when that leaves less than `close_gap_s` before the next cue it runs on to `gap_frames` before it; never past `max_s` from its start or `gap_frames` before the next cue, and never earlier than it was. Cues in start order, on whole frames of `fps`; applying it again with the same speech ends changes nothing."""
+    if rules.linger_s <= 0:
+        return list(cues)
+    f = float(Fraction(fps))
+    close = round(rules.close_gap_s * f)
+    out = []
+    for k, c in enumerate(cues):
+        if speech_ends[k] is None:
+            out.append(c)
+            continue
+        s, e = round(c.start * f), round(c.end * f)
+        span = rules.max_s * f  # inf for a huge --max, as target is for a huge --linger: an end left inf is make's to refuse
+        hi = s + math.floor(span + 1e-6) if math.isfinite(span) else math.inf
+        target = (speech_ends[k] + rules.linger_s) * f
+        want = max(e, math.ceil(target - 1e-6) if target < hi else hi)
+        if k + 1 < len(cues):
+            nxt = round(cues[k + 1].start * f)
+            hi = min(hi, nxt - rules.gap_frames)
+            if nxt - want < close:
+                want = nxt - rules.gap_frames
+        new = min(want, hi)
+        out.append(replace(c, end=new / f) if new > e else c)
+    return out
+
+
 def _without_short_turns(ws: list[Word], min_s: float) -> list[Word]:
     """A speaker turn shorter than the shortest cue cannot be a caption of its own, so its words take the speaker before them (the one after, for the very first turn) and the turn stops being a boundary. A longer turn stays one, even a brief real answer."""
     turns: list[list[Word]] = []
@@ -162,13 +188,21 @@ def _without_short_turns(ws: list[Word], min_s: float) -> list[Word]:
     return out
 
 
-def layout(words: list[Word], rules: Rules, fps, fits: Fits | None = None, caps: dict[int, tuple[float, float]] | None = None) -> list[Cue]:
+def _timed(words: list[Word], rules: Rules, fps, fits: Fits | None = None, caps: dict[int, tuple[float, float]] | None = None) -> tuple[list[Cue], list[float]]:
+    """The cues `layout` makes before `linger`, with the end of each cue's own speech (its last word's end)."""
     ws = sorted((w for w in words if w.text.strip()), key=lambda w: (w.start, w.end))
     if not ws:
-        return []
+        return [], []
     ws = _without_short_turns(ws, rules.min_s)
     fits = fits or (lambda line: True)
-    return time_cues(ws, group(ws, rules, fits), rules, Fraction(fps), caps)
+    groups = group(ws, rules, fits)
+    return time_cues(ws, groups, rules, Fraction(fps), caps), [max(w.end for w in ws[i:j + 1]) for i, j, _ in groups]
+
+
+def layout(words: list[Word], rules: Rules, fps, fits: Fits | None = None, caps: dict[int, tuple[float, float]] | None = None) -> list[Cue]:
+    """Cues from words, each staying up after its speech as `linger` says; with `caps` (spans the cues must stay inside) they end as timed."""
+    cues, speech_ends = _timed(words, rules, fps, fits, caps)
+    return cues if caps is not None else linger(cues, speech_ends, rules, fps)
 
 
 def _own_lines(cue: Cue, rules: Rules, fits: Fits) -> list[str] | None:

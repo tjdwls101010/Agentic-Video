@@ -5,6 +5,7 @@ Expected layouts are worked by hand from the rules (16 units a line with Latin l
 from __future__ import annotations
 
 import json
+import math
 import re
 from fractions import Fraction
 from pathlib import Path
@@ -742,3 +743,151 @@ def test_running_cues_again_on_their_own_output_changes_nothing(tmp_path, fps):
     code, second, raw, err = run(tmp_path / "1.srt", tmp_path / "2.srt")
     assert code == 0, raw + err
     assert (tmp_path / "2.srt").read_text() == (tmp_path / "1.srt").read_text() and second["violations"] == first["violations"]
+
+
+# -- a cue stays up after its speech: Netflix Subtitle Timing Guidelines' half second, worked in frames by hand ----------------
+# At 30 fps half a second is 15 frames, the gap that closes down to 2 frames is under 15 frames, and 7 s is 210 frames.
+# At 24000/1001 fps (23.976) the closing gap is under round(11.988) = 12 frames.
+
+NTSC24 = Fraction(24000, 1001)
+
+
+def at(frames, fps=FPS):
+    """A frame number as seconds the way time_cues writes them."""
+    return frames / float(fps)
+
+
+def cue(a, b, text="네", fps=FPS):
+    """A cue from frame a to frame b."""
+    return captions.Cue(at(a, fps), at(b, fps), [text])
+
+
+def frames_of(cues, fps=FPS):
+    return [(round(c.start * float(fps)), round(c.end * float(fps))) for c in cues]
+
+
+def test_a_cue_before_a_long_silence_stays_half_a_second_after_its_speech():
+    """Speech ends at 1.234 s, so the cue stays to ceil(1.734 x 30) = frame 53; the next cue at frame 120 leaves 67 frames, over half a second, empty."""
+    out = captions.linger([cue(0, 38), cue(120, 150)], [1.234, None], RULES, FPS)
+    assert frames_of(out) == [(0, 53), (120, 150)]
+
+
+@pytest.mark.parametrize("next_start, end", [(45, 43), (51, 49), (59, 57)])
+def test_a_silence_under_about_a_second_runs_the_cue_on_to_two_frames_before_the_next(next_start, end):
+    """Speech ends at 1.0 s and the half second would end at frame 45. The next cue at 0.5 s, 0.7 s and 1 s less a frame after the speech leaves 0, 6 and 14 frames, each under 15, so the cue runs on to 2 frames before it (the user's choice over Netflix's half second and a short blank)."""
+    out = captions.linger([cue(0, 30), cue(next_start, next_start + 30)], [1.0, None], RULES, FPS)
+    assert frames_of(out)[0] == (0, end)
+
+
+def test_a_silence_of_exactly_a_second_at_30_fps_leaves_the_half_second_and_a_half_second_blank():
+    out = captions.linger([cue(0, 30), cue(60, 90)], [1.0, None], RULES, FPS)
+    assert frames_of(out)[0] == (0, 45)
+
+
+def test_at_23_976_a_silence_of_exactly_a_second_chains_and_one_frame_more_does_not():
+    """Speech ends at 1.002 s: ceil(1.502 x 23.976) = frame 37. The next cue at frame 48 (2.002 s, a second later) leaves 11 frames, under 12: chained at 46. At frame 49 it leaves 12: the cue ends at 37."""
+    near = captions.linger([cue(0, 24, fps=NTSC24), cue(48, 70, fps=NTSC24)], [1.002, None], RULES, NTSC24)
+    far = captions.linger([cue(0, 24, fps=NTSC24), cue(49, 70, fps=NTSC24)], [1.002, None], RULES, NTSC24)
+    assert frames_of(near, NTSC24)[0] == (0, 46) and frames_of(far, NTSC24)[0] == (0, 37)
+
+
+def test_a_cue_already_long_enough_still_closes_a_short_gap():
+    """Reading speed kept the cue to frame 46, past the speech's half second (frame 45); the next cue 5 frames later is under half a second away, so the gap closes to 2 frames (49)."""
+    out = captions.linger([cue(0, 46), cue(51, 80)], [1.0, None], RULES, FPS)
+    assert frames_of(out)[0] == (0, 49)
+
+
+def test_a_cue_held_long_by_reading_speed_before_a_long_silence_is_left_alone():
+    out = captions.linger([cue(0, 90), cue(300, 330)], [1.0, None], RULES, FPS)
+    assert frames_of(out) == [(0, 90), (300, 330)]
+
+
+def test_the_longest_cue_time_still_caps_a_cue_that_would_chain():
+    """Starts at frame 3; speech ends at 6.9 s; the half second is frame 222 and chaining to the cue at 228 would be 226, but 7 s from frame 3 is frame 213."""
+    out = captions.linger([cue(3, 207), cue(228, 260)], [6.9, None], RULES, FPS)
+    assert frames_of(out)[0] == (3, 213)
+
+
+def test_the_last_cue_stays_half_a_second_after_its_speech_within_the_longest_time():
+    out = captions.linger([cue(30, 60)], [2.0], RULES, FPS)
+    assert frames_of(out) == [(30, 75)]
+    out = captions.linger([cue(0, 204)], [6.8], RULES, FPS)
+    assert frames_of(out) == [(0, 210)]
+
+
+def test_at_59_94_the_longest_time_stops_on_the_last_frame_within_seven_seconds():
+    """7 s is 419.58 frames at 60000/1001, so from frame 10 the cue may end on frame 429 (6.99 s long), not 430 (7.007 s)."""
+    f = Fraction(60000, 1001)
+    out = captions.linger([cue(10, 200, fps=f)], [12.0], RULES, f)
+    assert frames_of(out, f) == [(10, 429)]
+
+
+def test_the_longest_time_counts_whole_frames_of_its_own_length():
+    """A longest time of 5.999999966666666 s is 179.999999 frames at 30 fps, so a cue from frame 77 may last 179 frames (to 256), not 180."""
+    out = captions.linger([cue(77, 107)], [3.5], captions.Rules(max_s=5.999999966666666, linger_s=7), FPS)
+    assert frames_of(out) == [(77, 256)]
+
+
+def test_the_two_frame_gap_holds_on_its_own_without_gap_closing():
+    """With no gap closing, the half second (frame 45) would leave 1 frame before the cue at 46; the cue stops 2 frames before it, at 44."""
+    out = captions.linger([cue(0, 30), cue(46, 80)], [1.0, None], captions.Rules(close_gap_s=0), FPS)
+    assert frames_of(out)[0] == (0, 44)
+
+
+def test_cues_already_chained_and_cues_with_no_speech_end_are_unchanged():
+    cues = [cue(0, 58), cue(60, 90), cue(200, 230)]
+    assert frames_of(captions.linger(cues, [1.5, None, None], RULES, FPS)) == [(0, 58), (60, 90), (200, 230)]
+
+
+def test_a_cue_already_past_the_next_start_is_neither_stretched_nor_cut():
+    """Two cues on the same start frame (a 1-frame minimum pushed it): the first cannot reach 2 frames before the second, and stays as it was rather than shrinking."""
+    out = captions.linger([cue(30, 40), cue(30, 50)], [1.5, None], RULES, FPS)
+    assert frames_of(out) == [(30, 40), (30, 50)]
+
+
+def test_no_linger_leaves_every_cue_as_it_was_short_gaps_included():
+    cues = [cue(0, 46), cue(51, 80), cue(200, 230)]
+    assert frames_of(captions.linger(cues, [1.0, 2.5, 6.0], captions.Rules(linger_s=0), FPS)) == [(0, 46), (51, 80), (200, 230)]
+
+
+@pytest.mark.parametrize("fps", [NTSC24, Fraction(30000, 1001), Fraction(30), Fraction(60000, 1001)])
+def test_linger_changes_only_ends_never_shortens_never_makes_an_overlap_and_settles(fps):
+    """Random cues on frames, some overlapping or touching as relaid cues can, with random speech ends: starts, texts and count stay; an end never moves earlier, never past max(its own end, the next start less 2 frames) or 7 s from its start, and a second pass with the same speech ends changes nothing."""
+    import random
+    rng = random.Random(7)
+    f = float(fps)
+    for _ in range(300):
+        n = rng.randint(1, 8)
+        starts, s = [], 0
+        for _ in range(n):
+            s += rng.choice([0, 1, 2, 5, 12, 20, 40, 90])
+            starts.append(s)
+        cues = [captions.Cue(a / f, max(a + 1, a + rng.randint(-5, 200)) / f, [f"c{k}"]) for k, a in enumerate(starts)]
+        ends = [None if rng.random() < 0.2 else c.start + rng.uniform(-0.5, 7.5) for c in cues]
+        out = captions.linger(cues, ends, RULES, fps)
+        assert len(out) == len(cues)
+        for k, (a, b) in enumerate(zip(cues, out)):
+            assert (b.start, b.lines) == (a.start, a.lines)
+            ea, eb = round(a.end * f), round(b.end * f)
+            assert eb >= ea
+            if eb > ea:
+                assert eb <= round(a.start * f) + math.floor(RULES.max_s * f + 1e-6)
+                if k + 1 < len(cues):
+                    assert eb <= round(cues[k + 1].start * f) - RULES.gap_frames
+            assert abs(b.end * f - round(b.end * f)) < 1e-6
+        assert frames_of(captions.linger(out, ends, RULES, fps), fps) == frames_of(out, fps)
+
+
+def test_layout_keeps_a_cue_up_half_a_second_after_its_speech_and_not_with_linger_off():
+    """Speech ends at 2.0 s and 5.5 s. Without the half second the cues end at 2.0 s (speech) and 5.833 s (5/6 s from 5.0); with it at 2.5 s and 6.0 s."""
+    spec = even("오늘은 자막 이야기를 해 볼게요.", 0.0, 2.0) + [("다음.", 5.0, 5.5)]
+    assert frames_of(captions.layout(words(spec), RULES, FPS)) == [(0, 75), (150, 180)]
+    assert frames_of(captions.layout(words(spec), captions.Rules(linger_s=0), FPS)) == [(0, 60), (150, 175)]
+
+
+def test_a_transcript_source_keeps_each_cue_up_half_a_second_after_its_speech(tmp_path):
+    """Through the real entry point: speech ends at 2.0 s and 5.5 s, so the cues end at 2.5 s and 6.0 s."""
+    f = transcript_file(tmp_path / "x.jsonl", even("Hello there, my friend.", 1.0, 2.0) + [("Next.", 5.0, 5.5)])
+    code, out, raw, err = skill("captions", "--transcript", str(f), "--rules", "en", "--fps", "30", "--out", str(tmp_path / "c.srt"), cwd=tmp_path)
+    assert code == 0, raw + err
+    assert [(a, b) for a, b, _ in parse_srt(tmp_path / "c.srt")] == [(1.0, 2.5), (5.0, 6.0)]

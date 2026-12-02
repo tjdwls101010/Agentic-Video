@@ -14,10 +14,10 @@ from video.subrip import Cue
 from video.timecode import Rate, seconds
 
 from .fonts import measure_for
-from .layout import Word, layout, relayout, violations
+from .layout import Word, layout, linger, relayout, violations
 from .rules import HELP, RULE_PROFILES, Rules, units
 
-__all__ = ["Word", "Cue", "Rules", "RULE_PROFILES", "units", "layout", "relayout", "violations", "make", "HELP", "DEFAULT_FONT", "style_defaults"]
+__all__ = ["Word", "Cue", "Rules", "RULE_PROFILES", "units", "layout", "linger", "relayout", "violations", "make", "HELP", "DEFAULT_FONT", "style_defaults"]
 
 DEFAULT_FONT = "Apple SD Gothic Neo"
 
