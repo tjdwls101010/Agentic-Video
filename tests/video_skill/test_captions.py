@@ -885,9 +885,121 @@ def test_layout_keeps_a_cue_up_half_a_second_after_its_speech_and_not_with_linge
     assert frames_of(captions.layout(words(spec), captions.Rules(linger_s=0), FPS)) == [(0, 60), (150, 175)]
 
 
+# -- --cues with the transcript the cues were timed from ---------------------------------------------------------------
+
+TWO_CUES = "1\n00:00:01,000 --> 00:00:03,000\n우리 운명의 주도권을\n되찾을 겁니다\n\n2\n00:00:06,000 --> 00:00:08,000\n좋은 질문이에요.\n"
+
+
+def speech_run(tmp_path, srt, spec, *args):
+    """`captions --cues` at 30 fps with and without --speech on the same SubRip; both written cue lists and the --speech result."""
+    t = transcript_file(tmp_path / "t.jsonl", spec)
+    plain, _ = cues_run(tmp_path, srt, *args)
+    src = tmp_path / "in.srt"
+    code, res, raw, err = skill("captions", "--cues", str(src), "--speech", str(t), "--fps", "30", "--out", str(tmp_path / "s.srt"), *args, cwd=tmp_path)
+    assert code == 0, raw + err
+    return plain, parse_srt(tmp_path / "s.srt"), res
+
+
+def test_cues_with_their_transcript_stay_half_a_second_after_the_speech_in_their_own_time(tmp_path):
+    """Cue 1's speech ends at 2.9 s, so it stays to 3.4 s. The 'uh' at 3.1 s starts outside every cue and is not its speech. Cue 2 already lasts past 7.0 + 0.5 s. Starts and lines are what --cues alone writes."""
+    spec = [("Take", 1.0, 1.5), ("back", 1.5, 2.9), ("uh", 3.1, 3.6), ("Good", 6.0, 6.5), ("question.", 6.5, 7.0)]
+    plain, lingered, res = speech_run(tmp_path, TWO_CUES, spec)
+    assert plain == [(1.0, 3.0, ["우리 운명의 주도권을", "되찾을 겁니다"]), (6.0, 8.0, ["좋은 질문이에요"])]
+    assert lingered == [(1.0, 3.4, ["우리 운명의 주도권을", "되찾을 겁니다"]), (6.0, 8.0, ["좋은 질문이에요"])]
+    assert "1 cues left up after their speech" in res["notes"]
+
+
+def test_a_word_counts_by_the_cue_time_written_not_the_frame_it_landed_on(tmp_path):
+    """The cue is written from 1.010 s, so it shows from frame 31 (1.033 s); the word starting at 1.02 s is inside the written time and is its speech: the cue stays to ceil(2.3 x 30) = frame 69."""
+    _, lingered, _ = speech_run(tmp_path, "1\n00:00:01,010 --> 00:00:02,000\n네\n", [("Yes.", 1.02, 1.8)])
+    assert lingered == [(1.033, 2.3, ["네"])]
+
+
+def test_a_word_half_a_millisecond_before_a_cue_counts_as_its_speech(tmp_path):
+    """SubRip holds milliseconds, so a word at 0.9996 s belongs to a cue written at 1.000 s: speech ends at 1.9 s, the cue at 2.4 s."""
+    _, lingered, _ = speech_run(tmp_path, "1\n00:00:01,000 --> 00:00:02,000\n네\n", [("Yes.", 0.9996, 1.9)])
+    assert lingered == [(1.0, 2.4, ["네"])]
+
+
+def test_a_cue_laid_out_again_lingers_only_from_its_last_piece(tmp_path):
+    """9 s is over the 7 s limit, so the cue becomes pieces inside its time; speech ends at 8.9 s, so the last piece stays to 9.4 s and the earlier pieces end where --cues alone puts them."""
+    srt = "1\n00:00:00,000 --> 00:00:09,000\n이번 선거에 온 마음을 쏟은\n모든 자원봉사자 여러분\n"
+    plain, lingered, _ = speech_run(tmp_path, srt, even("all who gave their heart to this election", 0.0, 8.9))
+    assert len(plain) >= 2 and [(a, l) for a, _, l in lingered] == [(a, l) for a, _, l in plain]
+    assert [b for _, b, _ in lingered[:-1]] == [b for _, b, _ in plain[:-1]]
+    assert lingered[-1][1] == 9.4
+
+
+def test_a_word_exactly_half_a_millisecond_before_a_cue_counts_and_one_at_its_end_does_not(tmp_path):
+    """Review finding: the window is [written start - 0.5 ms, written end), exactly. A word at 0.0045 s belongs to a cue written at 0.005 s (speech ends 0.9 s, cue ends 1.4 s); a word starting at 1.128 s does not belong to a cue written to end at 1.128 s, which ends as --cues alone puts it, on frame 33 (1.1 s)."""
+    _, lingered, _ = speech_run(tmp_path, "1\n00:00:00,005 --> 00:00:01,000\n네\n", [("Yes.", 0.0045, 0.9)])
+    assert lingered == [(0.033, 1.4, ["네"])]
+    plain, lingered, _ = speech_run(tmp_path, "1\n00:00:00,000 --> 00:00:01,128\n네\n", [("Yes.", 1.128, 1.5)])
+    assert lingered == plain == [(0.0, 1.1, ["네"])]
+
+
+def test_cues_written_out_of_order_take_the_speech_of_their_own_time(tmp_path):
+    """The same two cues as in order, the later one written first: each still lingers from the words in its own time."""
+    spec = [("Take", 1.0, 1.5), ("back", 1.5, 2.9), ("Good", 6.0, 6.5), ("question.", 6.5, 7.0)]
+    blocks = TWO_CUES.split("\n\n")
+    _, lingered, _ = speech_run(tmp_path, blocks[1].rstrip("\n") + "\n\n" + blocks[0] + "\n", spec)
+    assert lingered == [(1.0, 3.4, ["우리 운명의 주도권을", "되찾을 겁니다"]), (6.0, 8.0, ["좋은 질문이에요"])]
+
+
+def test_linger_sets_how_long_a_cue_stays_after_its_speech(tmp_path):
+    """Speech ends at 0.9 s: --linger 1.25 keeps the cue to ceil(2.15 x 30) = frame 65 (2.167 s); a linger far past 7 s stops at 7 s from the cue's start."""
+    _, lingered, _ = speech_run(tmp_path, "1\n00:00:00,000 --> 00:00:01,000\n네\n", [("Yes.", 0.0, 0.9)], "--linger", "1.25")
+    assert lingered == [(0.0, 2.167, ["네"])]
+    _, lingered, _ = speech_run(tmp_path, "1\n00:00:00,000 --> 00:00:01,000\n네\n", [("Yes.", 0.0, 0.9)], "--linger", "1e308")
+    assert lingered == [(0.0, 7.0, ["네"])]
+    _, lingered, _ = speech_run(tmp_path, "1\n00:00:00,000 --> 00:00:01,000\n네\n", [("Yes.", 0.0, 0.9)], "--max", "1e308")
+    assert lingered == [(0.0, 1.4, ["네"])]
+
+
+@pytest.mark.parametrize("linger", ["1e306", "1e308"])
+def test_a_linger_no_subrip_time_can_hold_is_a_usage_error(tmp_path, linger):
+    (tmp_path / "in.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\n네\n", encoding="utf-8")
+    t = transcript_file(tmp_path / "t.jsonl", [("Yes.", 0.0, 0.9)])
+    code, res, raw, err = skill("captions", "--cues", str(tmp_path / "in.srt"), "--speech", str(t), "--max", "1e308", "--linger", linger, "--out", str(tmp_path / "o.srt"), cwd=tmp_path)
+    assert code == 2 and "--linger" in res["error"] and not (tmp_path / "o.srt").exists()
+
+
+def test_linger_zero_turns_the_half_second_off_and_speech_changes_nothing(tmp_path):
+    spec = [("Take", 1.0, 1.5), ("back", 1.5, 2.9), ("Good", 6.0, 6.5), ("question.", 6.5, 7.0)]
+    plain, lingered, _ = speech_run(tmp_path, TWO_CUES, spec, "--linger", "0")
+    assert lingered == plain
+
+
 def test_a_transcript_source_keeps_each_cue_up_half_a_second_after_its_speech(tmp_path):
     """Through the real entry point: speech ends at 2.0 s and 5.5 s, so the cues end at 2.5 s and 6.0 s."""
     f = transcript_file(tmp_path / "x.jsonl", even("Hello there, my friend.", 1.0, 2.0) + [("Next.", 5.0, 5.5)])
     code, out, raw, err = skill("captions", "--transcript", str(f), "--rules", "en", "--fps", "30", "--out", str(tmp_path / "c.srt"), cwd=tmp_path)
     assert code == 0, raw + err
     assert [(a, b) for a, b, _ in parse_srt(tmp_path / "c.srt")] == [(1.0, 2.5), (5.0, 6.0)]
+
+
+def test_speech_without_cues_is_a_usage_error_naming_cues(tmp_path):
+    t = transcript_file(tmp_path / "t.jsonl", [("Yes.", 1.0, 1.5)])
+    code, res, raw, err = skill("captions", "--transcript", str(t), "--speech", str(t), "--out", str(tmp_path / "o.srt"), cwd=tmp_path)
+    assert code == 2 and "--cues" in res["error"] and not (tmp_path / "o.srt").exists()
+
+
+def test_speech_with_no_words_is_a_usage_error(tmp_path):
+    (tmp_path / "in.srt").write_text(TWO_CUES, encoding="utf-8")
+    t = transcript_file(tmp_path / "t.jsonl", [(" ", 1.0, 1.5)])
+    code, res, raw, err = skill("captions", "--cues", str(tmp_path / "in.srt"), "--speech", str(t), "--out", str(tmp_path / "o.srt"), cwd=tmp_path)
+    assert code == 2 and "has no words" in res["error"] and not (tmp_path / "o.srt").exists()
+
+
+@pytest.mark.parametrize("value", ["-1", "nan", "inf"])
+def test_impossible_linger_values_are_usage_errors(tmp_path, value):
+    (tmp_path / "in.srt").write_text(TWO_CUES, encoding="utf-8")
+    code, res, raw, err = skill("captions", "--cues", str(tmp_path / "in.srt"), "--linger", value, "--out", str(tmp_path / "o.srt"), cwd=tmp_path)
+    assert code == 2 and "at least 0" in res["error"]
+
+
+def test_help_gives_the_half_second_its_source_and_the_speech_option():
+    code, _, raw, err = skill("captions", "--help")
+    assert code == 0
+    for phrase in ("--speech", "--linger", "half a second after its speech", "Netflix Subtitle Timing Guidelines", "pass that transcript as --speech"):
+        assert phrase in raw, phrase

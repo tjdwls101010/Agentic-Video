@@ -8,6 +8,7 @@ from fractions import Fraction
 from typing import Callable
 
 from video.subrip import Cue
+from video.timecode import TICKS_PER_SECOND, ticks
 
 from .rules import Rules, chars, clean_line, is_clause_end, is_sentence_end, units
 
@@ -221,11 +222,17 @@ def _frame_time(t: float, f: float) -> float:
 
 def relayout(cues: list[Cue], rules: Rules, fps, fits: Fits | None = None) -> list[Cue]:
     """Cues written elsewhere (a translation): one that already meets the rules keeps its lines, and any other is laid out again with its words sharing its time in proportion to their length. Every new cue stays inside the old cue it came from, on whole frames (a cue too short to read is reported, not stretched)."""
+    return _relayout_with_sources(cues, rules, fps, fits)[0]
+
+
+def _relayout_with_sources(cues: list[Cue], rules: Rules, fps, fits: Fits | None = None) -> tuple[list[Cue], list[int]]:
+    """`relayout`'s cues, with the index in `cues` of the cue each came from."""
     fits = fits or (lambda line: True)
     words: list[Word] = []
     groups: list[tuple[int, int, list[str]]] = []
     caps: dict[int, tuple[float, float]] = {}
-    for g, c in enumerate(sorted(cues, key=lambda c: c.start)):
+    order = sorted(range(len(cues)), key=lambda k: cues[k].start)
+    for g, c in enumerate(cues[k] for k in order):
         c = replace(c, start=_frame_time(c.start, float(fps)), end=_frame_time(c.end, float(fps)))
         caps[g] = (c.start, c.end)
         toks = [tok for tok in " ".join(c.lines).split() if clean_line(tok, rules.keep_end_punct)]
@@ -243,7 +250,17 @@ def relayout(cues: list[Cue], rules: Rules, fps, fits: Fits | None = None) -> li
         groups += [(len(words) + i, len(words) + j, ls) for i, j, ls in laid]
         words += own
     groups.sort(key=lambda laid: words[laid[0]].start)  # source cues can overlap, and time_cues keeps starts in order
-    return time_cues(words, groups, rules, Fraction(fps), caps)
+    return time_cues(words, groups, rules, Fraction(fps), caps), [order[words[i].group] for i, _, _ in groups]
+
+
+def _speech_ends(cues: list[Cue], laid: list[int], speech: list[Word]) -> list[float | None]:
+    """For cues `relayout` laid out from `cues` (`laid[n]`: the index in `cues` of the one cue n came from), the end of each source cue's speech: the latest end of a word starting within its written time, half a millisecond early included as SubRip rounds to milliseconds. Only the last cue from each source gets it; the earlier pieces of a cue laid out again already end at the next piece, and get None."""
+    # 성진: times arrive as float seconds, exact to the tick for the first two hours or so and possibly a tick off after that, at the window's very edge; carry SubRip milliseconds and transcript ticks through Cue and TranscriptWord if an exact edge ever matters there.
+    starts = [ticks(w.start) for w in speech]  # whole ticks, as the transcript holds them, so the window's edges compare exactly
+    half_ms = TICKS_PER_SECOND // 2000
+    ends = [max((w.end for w, t in zip(speech, starts) if ticks(c.start) - half_ms <= t < ticks(c.end)), default=None) for c in cues]
+    last = {src: n for n, src in enumerate(laid)}
+    return [ends[src] if last[src] == n else None for n, src in enumerate(laid)]
 
 
 def violations(cues: list[Cue], rules: Rules, fits: Fits | None = None) -> list[dict]:
