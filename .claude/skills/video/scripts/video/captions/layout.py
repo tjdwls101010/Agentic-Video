@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -256,9 +257,13 @@ def _relayout_with_sources(cues: list[Cue], rules: Rules, fps, fits: Fits | None
 def _speech_ends(cues: list[Cue], laid: list[int], speech: list[Word]) -> list[float | None]:
     """For cues `relayout` laid out from `cues` (`laid[n]`: the index in `cues` of the one cue n came from), the end of each source cue's speech: the latest end of a word starting within its written time, half a millisecond early included as SubRip rounds to milliseconds. Only the last cue from each source gets it; the earlier pieces of a cue laid out again already end at the next piece, and get None."""
     # 성진: times arrive as float seconds, exact to the tick for the first two hours or so and possibly a tick off after that, at the window's very edge; carry SubRip milliseconds and transcript ticks through Cue and TranscriptWord if an exact edge ever matters there.
-    starts = [ticks(w.start) for w in speech]  # whole ticks, as the transcript holds them, so the window's edges compare exactly
+    by_start = sorted(speech, key=lambda w: w.start)
+    starts = [ticks(w.start) for w in by_start]  # whole ticks, as the transcript holds them, so the window's edges compare exactly
     half_ms = TICKS_PER_SECOND // 2000
-    ends = [max((w.end for w, t in zip(speech, starts) if ticks(c.start) - half_ms <= t < ticks(c.end)), default=None) for c in cues]
+    ends = []
+    for c in cues:
+        lo, hi = bisect.bisect_left(starts, ticks(c.start) - half_ms), bisect.bisect_left(starts, ticks(c.end))
+        ends.append(max((w.end for w in by_start[lo:hi]), default=None))
     last = {src: n for n, src in enumerate(laid)}
     return [ends[src] if last[src] == n else None for n, src in enumerate(laid)]
 
