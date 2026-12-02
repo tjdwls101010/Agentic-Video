@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import bisect
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Callable
 
 from video.subrip import Cue
+from video.timecode import TICKS_PER_SECOND, ticks
 
 from .rules import Rules, chars, clean_line, is_clause_end, is_sentence_end, units
 
@@ -144,6 +146,32 @@ def time_cues(ws: list[Word], groups, rules: Rules, fps: Fraction, caps: dict[in
     return cues
 
 
+def linger(cues: list[Cue], speech_ends: list[float | None], rules: Rules, fps) -> list[Cue]:
+    """Each cue's end, never its start, lines or count: it stays up `linger_s` after `speech_ends[k]` (its speech's end, None for a cue with none of its own), and when that leaves less than `close_gap_s` before the next cue it runs on to `gap_frames` before it; never past `max_s` from its start or `gap_frames` before the next cue, and never earlier than it was. Cues in start order, on whole frames of `fps`; applying it again with the same speech ends changes nothing."""
+    if rules.linger_s <= 0:
+        return list(cues)
+    f = float(Fraction(fps))
+    close = round(rules.close_gap_s * f)
+    out = []
+    for k, c in enumerate(cues):
+        if speech_ends[k] is None:
+            out.append(c)
+            continue
+        s, e = round(c.start * f), round(c.end * f)
+        span = rules.max_s * f  # inf for a huge --max, as target is for a huge --linger: an end left inf is make's to refuse
+        hi = s + math.floor(span + 1e-6) if math.isfinite(span) else math.inf
+        target = (speech_ends[k] + rules.linger_s) * f
+        want = max(e, math.ceil(target - 1e-6) if target < hi else hi)
+        if k + 1 < len(cues):
+            nxt = round(cues[k + 1].start * f)
+            hi = min(hi, nxt - rules.gap_frames)
+            if nxt - want < close:
+                want = nxt - rules.gap_frames
+        new = min(want, hi)
+        out.append(replace(c, end=new / f) if new > e else c)
+    return out
+
+
 def _without_short_turns(ws: list[Word], min_s: float) -> list[Word]:
     """A speaker turn shorter than the shortest cue cannot be a caption of its own, so its words take the speaker before them (the one after, for the very first turn) and the turn stops being a boundary. A longer turn stays one, even a brief real answer."""
     turns: list[list[Word]] = []
@@ -162,13 +190,21 @@ def _without_short_turns(ws: list[Word], min_s: float) -> list[Word]:
     return out
 
 
-def layout(words: list[Word], rules: Rules, fps, fits: Fits | None = None, caps: dict[int, tuple[float, float]] | None = None) -> list[Cue]:
+def _timed(words: list[Word], rules: Rules, fps, fits: Fits | None = None, caps: dict[int, tuple[float, float]] | None = None) -> tuple[list[Cue], list[float]]:
+    """The cues `layout` makes before `linger`, with the end of each cue's own speech (its last word's end)."""
     ws = sorted((w for w in words if w.text.strip()), key=lambda w: (w.start, w.end))
     if not ws:
-        return []
+        return [], []
     ws = _without_short_turns(ws, rules.min_s)
     fits = fits or (lambda line: True)
-    return time_cues(ws, group(ws, rules, fits), rules, Fraction(fps), caps)
+    groups = group(ws, rules, fits)
+    return time_cues(ws, groups, rules, Fraction(fps), caps), [max(w.end for w in ws[i:j + 1]) for i, j, _ in groups]
+
+
+def layout(words: list[Word], rules: Rules, fps, fits: Fits | None = None, caps: dict[int, tuple[float, float]] | None = None) -> list[Cue]:
+    """Cues from words, each staying up after its speech as `linger` says; with `caps` (spans the cues must stay inside) they end as timed."""
+    cues, speech_ends = _timed(words, rules, fps, fits, caps)
+    return cues if caps is not None else linger(cues, speech_ends, rules, fps)
 
 
 def _own_lines(cue: Cue, rules: Rules, fits: Fits) -> list[str] | None:
@@ -187,11 +223,17 @@ def _frame_time(t: float, f: float) -> float:
 
 def relayout(cues: list[Cue], rules: Rules, fps, fits: Fits | None = None) -> list[Cue]:
     """Cues written elsewhere (a translation): one that already meets the rules keeps its lines, and any other is laid out again with its words sharing its time in proportion to their length. Every new cue stays inside the old cue it came from, on whole frames (a cue too short to read is reported, not stretched)."""
+    return _relayout_with_sources(cues, rules, fps, fits)[0]
+
+
+def _relayout_with_sources(cues: list[Cue], rules: Rules, fps, fits: Fits | None = None) -> tuple[list[Cue], list[int]]:
+    """`relayout`'s cues, with the index in `cues` of the cue each came from."""
     fits = fits or (lambda line: True)
     words: list[Word] = []
     groups: list[tuple[int, int, list[str]]] = []
     caps: dict[int, tuple[float, float]] = {}
-    for g, c in enumerate(sorted(cues, key=lambda c: c.start)):
+    order = sorted(range(len(cues)), key=lambda k: cues[k].start)
+    for g, c in enumerate(cues[k] for k in order):
         c = replace(c, start=_frame_time(c.start, float(fps)), end=_frame_time(c.end, float(fps)))
         caps[g] = (c.start, c.end)
         toks = [tok for tok in " ".join(c.lines).split() if clean_line(tok, rules.keep_end_punct)]
@@ -209,7 +251,21 @@ def relayout(cues: list[Cue], rules: Rules, fps, fits: Fits | None = None) -> li
         groups += [(len(words) + i, len(words) + j, ls) for i, j, ls in laid]
         words += own
     groups.sort(key=lambda laid: words[laid[0]].start)  # source cues can overlap, and time_cues keeps starts in order
-    return time_cues(words, groups, rules, Fraction(fps), caps)
+    return time_cues(words, groups, rules, Fraction(fps), caps), [order[words[i].group] for i, _, _ in groups]
+
+
+def _speech_ends(cues: list[Cue], laid: list[int], speech: list[Word]) -> list[float | None]:
+    """For cues `relayout` laid out from `cues` (`laid[n]`: the index in `cues` of the one cue n came from), the end of each source cue's speech: the latest end of a word starting within its written time, half a millisecond early included as SubRip rounds to milliseconds. Only the last cue from each source gets it; the earlier pieces of a cue laid out again already end at the next piece, and get None."""
+    # 성진: times arrive as float seconds, exact to the tick for the first two hours or so and possibly a tick off after that, at the window's very edge; carry SubRip milliseconds and transcript ticks through Cue and TranscriptWord if an exact edge ever matters there.
+    by_start = sorted(speech, key=lambda w: w.start)
+    starts = [ticks(w.start) for w in by_start]  # whole ticks, as the transcript holds them, so the window's edges compare exactly
+    half_ms = TICKS_PER_SECOND // 2000
+    ends = []
+    for c in cues:
+        lo, hi = bisect.bisect_left(starts, ticks(c.start) - half_ms), bisect.bisect_left(starts, ticks(c.end))
+        ends.append(max((w.end for w in by_start[lo:hi]), default=None))
+    last = {src: n for n, src in enumerate(laid)}
+    return [ends[src] if last[src] == n else None for n, src in enumerate(laid)]
 
 
 def violations(cues: list[Cue], rules: Rules, fits: Fits | None = None) -> list[dict]:

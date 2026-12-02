@@ -15,6 +15,7 @@ class Rules:
     max_s: float = 7.0
     gap_frames: int = 2         # between cues that follow each other closely
     close_gap_s: float = 0.5    # a smaller gap is closed down to gap_frames
+    linger_s: float = 0.5       # a cue stays up this long after its speech; 0 turns that off
     keep_end_punct: bool = False
     break_before_conjunction: bool = False
 
@@ -28,12 +29,14 @@ Rules, --rules ko (Netflix Korean Timed Text Style Guide; Korean broadcast guida
   at most 2 lines; when two, the bottom line is preferably the longer (pyramid), and a line breaks after a clause rather than inside one
   reading speed at most 12 characters a second (spaces and punctuation count); a fast cue stays up into the following silence to reach it
   each cue lasts 5/6 s to 7 s; cues that nearly touch are chained 2 frames apart
+  a cue stays up until half a second after its speech (Netflix Subtitle Timing Guidelines); when that would leave less than half a second (rounded to whole frames) before the next cue it runs on to 2 frames before it, so a gap is 2 frames or half a second or more unless 7 s from the cue's start comes first; Netflix would not stretch past the half second, this tool does, to keep the last words readable [this tool's]
   no full stop or comma at the end of a line; ? and ! stay; three dots become …
   a cue ends at a speaker change and at a pause of 1.5 s, and prefers to end at a sentence end, then at a pause or a cut, then at a clause end
 Rules, --rules en (Netflix English Timed Text Style Guide and General Requirements) [practice]:
   a line holds 42 characters, counted as 21 of the units above; at most 2 lines, the bottom preferably the longer
   a line or cue breaks after punctuation and before a conjunction (and, but, so, because) rather than after it
   reading speed at most 20 characters a second, the adult-program limit; each cue lasts 5/6 s to 7 s; the 2-frame chaining is this tool's, not the guide's
+  a cue stays up until half a second after its speech (Netflix Subtitle Timing Guidelines), and runs on to 2 frames before the next cue when the gap left would be under half a second (rounded to whole frames), within 7 s from its start [this tool's, as under ko]
   punctuation stays at the end of a line; three dots become the single character …; Mr., Mrs., Ms., Dr., St., U.S., Jr. and Sr. do not end a sentence
 Under both: a speaker turn shorter than the shortest cue cannot be a caption of its own, so it does not end a cue and its words join the cue around them. A capital and a dot is read as an initial (Donald J. Trump), so it does not end a sentence, even a real one (I chose A.)."""
 

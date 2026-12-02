@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shlex
 from dataclasses import replace
 from fractions import Fraction
@@ -14,10 +15,10 @@ from video.subrip import Cue
 from video.timecode import Rate, seconds
 
 from .fonts import measure_for
-from .layout import Word, layout, relayout, violations
+from .layout import Word, _relayout_with_sources, _speech_ends, _timed, layout, linger, relayout, violations
 from .rules import HELP, RULE_PROFILES, Rules, units
 
-__all__ = ["Word", "Cue", "Rules", "RULE_PROFILES", "units", "layout", "relayout", "violations", "make", "HELP", "DEFAULT_FONT", "style_defaults"]
+__all__ = ["Word", "Cue", "Rules", "RULE_PROFILES", "units", "layout", "linger", "relayout", "violations", "make", "HELP", "DEFAULT_FONT", "style_defaults"]
 
 DEFAULT_FONT = "Apple SD Gothic Neo"
 
@@ -31,9 +32,11 @@ def style_defaults(width: int, height: int) -> dict:
 
 def make(out: Path, *, project: Path | None = None, bridge: str | None = None, cues_file: Path | None = None, transcript: Path | None = None, fps: float | None = None, frame: tuple[int, int] | None = None,
          font: str | None = None, size: float | None = None, margin: float | None = None, anchor: str = "bottom", profile: str = "ko", lines: int | None = None, units_per_line: float | None = None, cps: float | None = None,
-         min_s: float | None = None, max_s: float | None = None) -> dict:
-    """Rules start from `profile`; each of `lines`, `units_per_line`, `cps`, `min_s`, `max_s` given replaces that one value."""
-    chosen = {k: v for k, v in {"lines": lines, "max_units": units_per_line, "cps": cps, "min_s": min_s, "max_s": max_s}.items() if v is not None}
+         min_s: float | None = None, max_s: float | None = None, linger_s: float | None = None, speech: Path | None = None) -> dict:
+    """Rules start from `profile`; each of `lines`, `units_per_line`, `cps`, `min_s`, `max_s`, `linger_s` given replaces that one value. `speech`, only with `cues_file`, is the transcript line the cues were timed from, in the same (media) time."""
+    if speech is not None and cues_file is None:
+        raise InputError("--speech goes with --cues: it is the transcript the cues in IN.srt were timed from; the other sources already have their words")
+    chosen = {k: v for k, v in {"lines": lines, "max_units": units_per_line, "cps": cps, "min_s": min_s, "max_s": max_s, "linger_s": linger_s}.items() if v is not None}
     rules = replace(RULE_PROFILES[profile], **chosen)
     notes: list[str] = []
     if cues_file is None and transcript is None:
@@ -52,15 +55,30 @@ def make(out: Path, *, project: Path | None = None, bridge: str | None = None, c
             words = [Word(x.text, x.start, x.end, x.speaker) for x in read_transcript_line(transcript)]
             if not words:
                 raise InputError(f"{transcript}: the transcript has no words")
+        if speech is not None:
+            words = [Word(x.text, x.start, x.end) for x in read_transcript_line(speech) if x.text.strip()]
+            if not words:
+                raise InputError(f"{speech}: the transcript has no words")
     d = style_defaults(w, h)
     style = {"font": font or DEFAULT_FONT, "size": float(size if size is not None else d["size"]), "margin": float(margin if margin is not None else d["margin"]), "anchor": anchor}
     m = measure_for(style["font"], style["size"], w, h)
     if m.source == "estimate":
         notes.append(f"no installed face of {style['font']!r} found; line widths estimated, so check a render (frames --project)")
     fr = Fraction(rate.num, rate.den)
-    result = relayout(subrip.read(cues_file), rules, fr, m.fits) if cues_file is not None else layout(words, rules, fr, m.fits)
-    if not result:
+    if cues_file is None:
+        timed, speech_ends = _timed(words, rules, fr, m.fits)
+    else:
+        written = subrip.read(cues_file)
+        timed, laid = _relayout_with_sources(written, rules, fr, m.fits)
+        speech_ends = _speech_ends(written, laid, words) if speech is not None else [None] * len(timed)
+    if not timed:
         raise InputError("no cue has any text left once end punctuation is removed; nothing was written")
+    result = linger(timed, speech_ends, rules, fr)
+    if not all(math.isfinite(c.end * 1000) for c in result):
+        raise InputError("a cue would stay up past any time SubRip can hold; lower --linger or --max; nothing was written")
+    lingered = sum(a.end != b.end for a, b in zip(timed, result))
+    if lingered:
+        notes.append(f"{lingered} cues left up after their speech")
     subrip.write(result, out)
     # in the app, the edit lands in the open project and saving it stays the user's call (an untitled project would open a save dialog)
     where = f"--project {shlex.quote(str(project))} --save" if project is not None else f"--bridge {shlex.quote(bridge)}" if bridge else "--project <P.fcproj> --save"
