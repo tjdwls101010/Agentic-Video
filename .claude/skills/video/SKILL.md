@@ -1,7 +1,7 @@
 ---
 name: video
 description: >-
-  Make and edit video with FilmCraft, the open-source Premiere-style editor, installed locally and driven through `filmcraft-cli` (headless or the running app), with graphics designed in code (HTML/CSS/SVG/Canvas), and pictures generated with gpt-image through the user's Codex CLI, rendered onto the edit: cuts and transcript-based edits, vertical Shorts/Reels/TikTok, montages, titles and motion graphics, sound effects, audio mix and loudness, color, word-timed transcripts and captions (with or without an edit), QC-checked exports, and handoff to Premiere or Resolve. Use whenever the user wants a video cut, transcribed, captioned, reframed, graded, mixed, given graphics or effects, or exported, or mentions FilmCraft or a .fcproj. Triggers include: 영상 편집, 컷편집, 자막, 전사, 받아쓰기, 화자 구분, SRT, 쇼츠, 릴스, 몽타주, 모션 그래픽, 타이틀, 효과음, 색보정, 내보내기, .fcproj, FilmCraft. Not for downloading or summarizing a video, still images such as thumbnails or posters, slide decks, or developing FilmCraft's own source code.
+  Make and edit video with FilmCraft, the open-source Premiere-style editor, installed locally and driven through `filmcraft-cli` (headless or the running app), with graphics designed in code (HTML/CSS/SVG/Canvas) rendered onto the edit: cuts and transcript-based edits, vertical Shorts/Reels/TikTok, montages, titles and motion graphics, sound effects, audio mix and loudness, color, word-timed transcripts and captions (with or without an edit), QC-checked exports, and handoff to Premiere or Resolve. Use whenever the user wants a video cut, transcribed, captioned, reframed, graded, mixed, given graphics or effects, or exported, or mentions FilmCraft or a .fcproj. Triggers include: 영상 편집, 컷편집, 자막, 전사, 받아쓰기, 화자 구분, SRT, 쇼츠, 릴스, 몽타주, 모션 그래픽, 타이틀, 효과음, 색보정, 내보내기, .fcproj, FilmCraft. Not for downloading or summarizing a video, still images such as thumbnails or posters, slide decks, or developing FilmCraft's own source code.
 allowed-tools:
   - Bash(filmcraft-cli *)
   - Bash(uv run "${CLAUDE_SKILL_DIR}/scripts/cli.py" *)
@@ -17,9 +17,9 @@ allowed-tools:
 
 - You edit together with the user, usually over many turns. Taste is theirs to decide and yours to offer: cut rhythm, transitions, how much pause or filler to keep, caption and title design, graphics, the look, how music ends, shot order. When a choice collides with a platform requirement or a fact below, say so once with the consequence.
 - With no idea behind the order, a montage has come out cycling through the sources in file order, which gives the user nothing to judge.
-- `${CLAUDE_SKILL_DIR}/data/`, when it exists, is the user's record of earlier work, and what is there is what they chose (each piece's project, the pages in its `graphics/`, the generated pictures with what they chose and said about them (`imagegen.json` beside the pictures), the exported video), so it is where their taste can be read. An earlier piece shows what that piece needed, not a rule for the next one. By this skill's convention a new piece goes in `data/<piece>/` unless the user names another folder, so it joins that record.
+- `${CLAUDE_SKILL_DIR}/data/`, when it exists, is the user's record of earlier work, and what is there is what they chose (each piece's project, the pages in its `graphics/`, the exported video), so it is where their taste can be read. An earlier piece shows what that piece needed, not a rule for the next one. By this skill's convention a new piece goes in `data/<piece>/` unless the user names another folder, so it joins that record.
 - A trim, a transition, a caption style or a title's wording is quick to change and to show again, so a wrong one costs the user a sentence.
-- Some things cost more to undo, each for its own reason: which segments a highlight or summary keeps (what matters in it is something the user knows and the footage does not; a list of candidate segments is read in a moment, while captions, graphics and a mix built on a rejected selection are redone), the overall look, overwriting a project you were handed (`--save` has no undo across calls), and a model download (it stays on the user's machine, in an app's data folder outside the piece). A long export or analysis costs waiting, not undoing; a round of generated pictures costs waiting and part of the Codex allowance the user's other Codex work draws on.
+- Some things cost more to undo, each for its own reason: which segments a highlight or summary keeps (what matters in it is something the user knows and the footage does not; a list of candidate segments is read in a moment, while captions, graphics and a mix built on a rejected selection are redone), the overall look, overwriting a project you were handed (`--save` has no undo across calls), and a model download (it stays on the user's machine, in an app's data folder outside the piece). A long export or analysis costs waiting, not undoing.
 
 ## Before you hand something over
 
@@ -84,13 +84,6 @@ Where it is made changes what is left for the user to change and what can see th
 - Layout: a page lays itself out around its text. Keyframing FilmCraft's native graphics takes repeated test renders.
 - Partial transparency: FilmCraft blends in linear light, so a partly transparent layer placed in FilmCraft looks different over the picture than in a browser or an ffmpeg composite: a dark layer weaker and a light one stronger. The render of whatever composites it shows it.
 
-## Generated pictures
-
-When: running `imagegen`, or placing, fixing or matching what it made.
-
-- `imagegen` asks gpt-image for a picture through the user's Codex login: the prompt and every `imagegen --ref` image leave this machine for OpenAI, a frame of the footage or someone's photo included. Codex keeps its own copy of each picture and a session for each call in the user's Codex folder, outside the piece. How gpt-image reads a prompt is in `imagegen --help`.
-- Every try, with its prompt and references, is in the folder's `imagegen.json`, and its `contact-sheet.html` is where the user sees the candidates at full size; `imagenote` adds which picture they chose, what they said about it in their words, and your assessment, which is where a later session reads how a picture was made and why it was picked.
-
 ## Delivery
 
 - With marks set, an export's default range is In to Out; `range: "entire"` takes everything. A render shows captions, but whether an export burns them or writes a sidecar is set by `burnCaptions` and `captionSidecar`. The loudness target is the `qc` target's value or one the user set.
@@ -99,7 +92,7 @@ When: running `imagegen`, or placing, fixing or matching what it made.
 
 ## Working files
 
-- By this skill's convention every piece has the same shape, which is how a later session finds its way in: the project and its deliverables at the piece's root; `assets/` for material brought in, copied in with `cp -c`; `graphics/` for pages and their renders, with generated pictures, their ledger and contact sheet in `graphics/imagegen/`; `etc/` for the rest (tool outputs, transcripts and caption drafts worth keeping), throwaway files such as frame sheets not kept. Deleting material or a render a project plays breaks the project. FilmCraft stores media by absolute path, so the folder opens in place; moved elsewhere, FilmCraft reports the media offline and refuses to render (`media.autoRelink` reconnects it). A file written elsewhere on the user's machine is one they did not ask for and will not find, and one in `/tmp` may be unreadable in a restricted session.
+- By this skill's convention every piece has the same shape, which is how a later session finds its way in: the project and its deliverables at the piece's root; `assets/` for material brought in, copied in with `cp -c`; `graphics/` for pages and their renders; `etc/` for the rest (tool outputs, transcripts and caption drafts worth keeping), throwaway files such as frame sheets not kept. Deleting material or a render a project plays breaks the project. FilmCraft stores media by absolute path, so the folder opens in place; moved elsewhere, FilmCraft reports the media offline and refuses to render (`media.autoRelink` reconnects it). A file written elsewhere on the user's machine is one they did not ask for and will not find, and one in `/tmp` may be unreadable in a restricted session.
 - The bundled tools get their dependencies through `uv run` and `uvx`; the only global installs are those `doctor` lists.
 - `FilmCraft Previews/`, next to every saved project with a sequence, is FilmCraft's render cache, not an output, and so is the empty `.<name>.lock` filmcraft-cli leaves beside a project saved in place.
 

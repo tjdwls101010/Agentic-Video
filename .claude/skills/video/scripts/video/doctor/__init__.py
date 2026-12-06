@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from video import chrome, codex, ffmpeg, filmcraft, openrouter, whisper
+from video import chrome, ffmpeg, filmcraft, openrouter, whisper
 
 __all__ = ["Facts", "judge", "report"]
 
@@ -24,7 +24,6 @@ class Facts:
     whisper_cached: bool
     key_source: str
     chrome: bool
-    codex: bool
     broken: dict[str, str] = field(default_factory=dict)  # a tool that is there but does not run, and why; its bool above is False
 
 
@@ -58,7 +57,6 @@ def judge(f: Facts) -> dict:
         _check("whisper_model", f.whisper_cached, False, "cached" if f.whisper_cached else "not cached", "Without it, the first transcribe --engine local downloads a large model." if not f.whisper_cached else "transcribe --engine local starts without a download."),
         _check("openrouter_key", f.key_source != "none", False, f.key_source, f"Needed by transcribe's default engine, openrouter; without it, use --engine local. It is read from OPENROUTER_API_KEY when that is set, otherwise from {openrouter.KEY_FILE}."),
         _check("chrome", f.chrome, False, "installed" if f.chrome else "not installed", "Needed only by graphic, which renders pages in Google Chrome."),
-        _check("codex", f.codex, False, "installed" if f.codex else "not installed", "Needed only by imagegen, which generates pictures through the Codex CLI and the user's ChatGPT login. Whether it is logged in is checked by imagegen when it runs, since running any codex command writes into the user's Codex folder."),
     ]
     tools = {"ffmpeg": f.ffmpeg, "ffprobe": f.ffprobe}
     if any(not ok and name not in f.broken for name, ok in tools.items()):
@@ -74,4 +72,4 @@ def report() -> dict:
     cli, app = filmcraft.versions()
     tools = ffmpeg.status()
     broken = {name: state for name, state in tools.items() if state not in ("ok", "missing")}
-    return judge(Facts(cli, app, tools["ffmpeg"] == "ok", tools["ffprobe"] == "ok", whisper.uvx_installed(), whisper.model_cached(), openrouter.key_source(), chrome.installed(), codex.executable() is not None, broken))
+    return judge(Facts(cli, app, tools["ffmpeg"] == "ok", tools["ffprobe"] == "ok", whisper.uvx_installed(), whisper.model_cached(), openrouter.key_source(), chrome.installed(), broken))
