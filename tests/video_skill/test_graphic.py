@@ -168,6 +168,30 @@ def test_filmcraft_composites_the_page_as_painted(tmp_path, size):
     assert near(img.getpixel((column(w, 5), 5)), bg)
 
 
+def test_a_soft_edge_composites_in_linear_light_without_a_fringe(tmp_path):
+    """FilmCraft round trip of a blurred white box: across its soft, partly transparent left edge, FilmCraft's composite matches linear light computed from the movie's own decoded alpha and colour over the background FilmCraft drew, with no fringe; a gamma (browser or ffmpeg) blend of the same pixels would be off by more than 8 levels somewhere on the edge."""
+    w, h = 640, 360
+    p = bg_project(tmp_path, seconds=1)
+    soft = "<div style='position:absolute;left:200px;top:90px;width:240px;height:180px;background:#fff;filter:blur(20px)'></div>"
+    code, out, raw, err = graphic(tmp_path, str(page(tmp_path, soft)), "--out", str(tmp_path / "g.mov"), "--project", str(p), "--duration", "1")
+    assert code == 0, raw + err
+    base = fc_render(tmp_path, p, 0.5, "bg")
+    place_render(tmp_path, p, out)
+    got = fc_render(tmp_path, p, 0.5, "over")
+    ov = decode_rgba(tmp_path / "g.mov", w, h)[15]   # the frame at 0.5 s of a 30 fps movie
+    worst_linear = worst_gamma = 0.0
+    partial = 0
+    for x in range(130, 280):   # across the box's left edge on its middle row
+        r, _, _, a8 = px(ov, w, x, h // 2)
+        a, b = a8 / 255, base.getpixel((x, h // 2))[0]
+        partial += 0 < a8 < 255
+        g = got.getpixel((x, h // 2))[0]
+        worst_linear = max(worst_linear, abs(g - linear_to_srgb(a * srgb_to_linear(r) + (1 - a) * srgb_to_linear(b))))
+        worst_gamma = max(worst_gamma, abs(g - (a * r + (1 - a) * b)))
+    assert partial > 30
+    assert worst_linear <= 2 and worst_gamma > 8, (worst_linear, worst_gamma)
+
+
 def test_hdr_sequence_takes_the_bt709_render_at_reference_white(tmp_path):
     """In a Rec. 2100 HLG sequence the render stays BT.709 and FilmCraft puts its white at the HLG reference level (75 % signal, ITU-R BT.2408)."""
     from PIL import Image

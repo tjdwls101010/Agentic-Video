@@ -19,7 +19,7 @@ allowed-tools:
 - With no idea behind the order, a montage has come out cycling through the sources in file order, which gives the user nothing to judge.
 - `${CLAUDE_SKILL_DIR}/data/`, when it exists, is the user's record of earlier work, and what is there is what they chose (each piece's project, the pages in its `graphics/`, the exported video), so it is where their taste can be read. An earlier piece shows what that piece needed, not a rule for the next one. By this skill's convention a new piece goes in `data/<piece>/` unless the user names another folder, so it joins that record.
 - A trim, a transition, a caption style or a title's wording is quick to change and to show again, so a wrong one costs the user a sentence.
-- Some things cost more to undo, each for its own reason: which segments a highlight or summary keeps (what matters in it is something the user knows and the footage does not; a list of candidate segments is read in a moment, while captions, graphics and a mix built on a rejected selection are redone), the overall look, overwriting a project you were handed (`--save` has no undo across calls), and a model download (it stays on the user's machine, in an app's data folder outside the piece). A long export or analysis costs waiting, not undoing.
+- Some things cost more to undo, each for its own reason: which segments a highlight or summary keeps (what matters in it is something the user knows and the footage does not; a list of candidate segments is read in a moment, while captions, graphics and a mix built on a rejected selection are redone), the overall look, overwriting a project you were handed (`--save` has no undo across calls), and a model download (it stays on the user's machine, outside the piece). A long export or analysis costs waiting, not undoing.
 
 ## Before you hand something over
 
@@ -49,7 +49,7 @@ allowed-tools:
 - Narration (`tts.*`) has English voices only; Korean text is refused with a message that does not say why.
 - Text layers default to Inter, which has no Hangul, so Korean text needs an installed Korean family (`fonts.list`); a render shows whether it drew.
 - A HEIC still is refused with a container error that does not name the format.
-- Lumetri and FilmCraft-only effects do not travel in a handoff; say which. Importing an FCP7 XML merges it into the open project and makes its sequence the active one.
+- Lumetri and FilmCraft-only effects do not travel in a handoff; say which. An FCP7 XML from `file.exportInterchange` reports a native graphic it leaves out but leaves the captions out without a word. Importing an FCP7 XML merges it into the open project and makes its sequence the active one.
 
 ## Seeing and hearing the edit
 

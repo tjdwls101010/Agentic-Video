@@ -587,3 +587,18 @@ def test_37_a_moved_piece_folder_is_offline_until_relinked(tmp_path):
     assert refused.returncode != 0 and "offline" in refused.stderr
     fc("--save", "exec", "media.autoRelink", json.dumps({"from": str(piece), "to": str(moved)}), project=p, cwd=tmp_path)
     assert fc("render", "--seconds", "1", "--out", str(tmp_path / "relinked.png"), project=p, cwd=tmp_path).returncode == 0
+
+
+def test_38_an_fcp7_handoff_reports_a_dropped_graphic_and_drops_captions_without_a_word(proj):
+    """SKILL.md › How filmcraft-cli fails quietly: `file.exportInterchange` to FCP7 XML reports a native graphic it leaves out, while captions are left out of the XML with no word in the report."""
+    d, p = proj
+    rows = fc_run([{"id": "sequence.addTracks", "params": {"video": 1}},
+                   {"id": "graphics.newText", "params": {"text": "TITLE", "track": 1, "time": TICKS, "seconds": 1}},
+                   {"id": "captions.add", "params": {"text": "a caption", "seconds": 1.2, "durationSeconds": 1}}], p, cwd=d)
+    assert all(r["ok"] for r in rows), rows
+    xml = d / "m.xml"
+    report = fc_json("exec", "file.exportInterchange", json.dumps({"format": "xml", "path": str(xml)}), project=p, cwd=d)["report"]
+    assert any("TITLE" in r for r in report)                       # control: a dropped graphic is reported
+    assert "a caption" in json.dumps(fc_json("exec", "captions.list", project=p, cwd=d))   # the caption is in the project
+    assert "caption" not in xml.read_text().lower()
+    assert not any("caption" in r.lower() for r in report)
