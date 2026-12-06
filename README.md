@@ -112,9 +112,9 @@ FilmCraft에 없는 일만 합니다. 모두 `uv run .claude/skills/video/script
 
 ```bash
 uv run .claude/skills/video/scripts/cli.py qc out/final.mp4 --target shorts
-uv run .claude/skills/video/scripts/cli.py frames --project out/edit.fcproj --cuts --overlay all --out sheet.png
+uv run .claude/skills/video/scripts/cli.py frames --project out/edit.fcproj --cuts --overlay all --out cuts.png
 uv run .claude/skills/video/scripts/cli.py graphic graphics/title.html --out graphics/title.mov --project edit.fcproj --duration 3
-uv run .claude/skills/video/scripts/cli.py waveform talk.mp4 --at 137.5-140 --words talk.jsonl --out sheet.png
+uv run .claude/skills/video/scripts/cli.py waveform talk.mp4 --at 137.5-140 --words talk.jsonl --out wave.png
 ```
 
 ## 작업 폴더 `data/`

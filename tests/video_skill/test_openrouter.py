@@ -571,6 +571,7 @@ def test_a_reply_can_be_read_again_next_to_itself_after_the_transcript_is_delete
     provider.script = [OK_REPLY]
     run(tmp_path, audio, "--engine", "openrouter")
     (tmp_path / "t.jsonl").unlink()
+    (tmp_path / "t.txt").unlink()   # every file a run writes must be gone first, the text included
     code, res, raw, err = run(tmp_path, audio, "--from-json", str(tmp_path / "t.openrouter.json"))
     assert code == 0, raw + err
     assert res["engine"] == "openrouter" and res["cost_usd"] == 0
@@ -860,7 +861,7 @@ def test_snap_off_on_whisper_leaves_its_edges(tmp_path):
 def test_help_owns_the_engine_choice_keys_and_correction():
     code, _, raw, err = skill("transcribe", "--help")
     assert code == 0
-    for word in ("--engine", "--from-json", "--diarize", "--no-zdr", "--snap", "--chunk", "--item", "compressed", "low_prob", "unmatched", "repeat", "no_speech", "cost_usd", str(openrouter.KEY_FILE.name), "params.item", "Prints:", "Exits:", "one English documentary", "default openrouter"):
+    for word in ("--engine", "--from-json", "--diarize", "--no-zdr", "--snap", "--chunk", "--item", "compressed", "low_prob", "unmatched", "repeat", "no_speech", "cost_usd", str(openrouter.KEY_FILE.name), "params.item", "Prints:", "Exits:", "one English documentary", "default openrouter", "numbers its speakers in each piece afresh", "leaves a model it cannot use", "X.review.json or the raw reply already exists"):
         assert word in raw, word
 
 

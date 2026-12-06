@@ -278,7 +278,7 @@ def test_source_options_are_exclusive(tmp_path):
 def test_help_owns_the_numbers():
     code, out, raw, err = skill("captions", "--help")
     assert code == 0
-    for word in ("16", "12", "5/6", "7", "0.5", "--font", "--size", "--margin", "--anchor", "--cues", "--units", "captions.import", "captions.setStyle", "Prints:", "Exits:", "Netflix"):
+    for word in ("16", "12", "5/6", "7", "0.5", "--font", "--size", "--margin", "--anchor", "--cues", "--units", "captions.import", "captions.setStyle", "Prints:", "Exits:", "Netflix", "with a new --out", "must not exist yet"):
         assert word in raw, word
 
 
@@ -493,7 +493,7 @@ def test_english_rules_allow_what_korean_rules_report(tmp_path):
     code, out, raw, err = skill("captions", "--transcript", str(f), "--rules", "en", "--fps", "30", "--out", str(tmp_path / "c.srt"), cwd=tmp_path)
     assert code == 0, raw + err
     assert [v["kind"] for v in out["violations"]] == []
-    code, out, raw, err = skill("captions", "--transcript", str(f), "--fps", "30", "--out", str(tmp_path / "c.srt"), cwd=tmp_path)
+    code, out, raw, err = skill("captions", "--transcript", str(f), "--fps", "30", "--out", str(tmp_path / "c_ko.srt"), cwd=tmp_path)
     assert code == 0, raw + err
     assert "cps" in [v["kind"] for v in out["violations"]]
 
@@ -575,7 +575,9 @@ def test_units_raises_the_line_limit_and_the_default_keeps_the_rule(tmp_path):
     """Four words of four Hangul syllables and three half-unit spaces: 17.5 units."""
     src = tmp_path / "ko.srt"
     src.write_text("1\n00:00:00,000 --> 00:00:03,000\n가나다라 마바사아 자차카타 파하가나\n", encoding="utf-8")
-    run = lambda *a: skill("captions", "--cues", str(src), "--fps", "30", "--out", str(tmp_path / "o.srt"), *a, cwd=tmp_path)
+    def run(*a):
+        (tmp_path / "o.srt").unlink(missing_ok=True)
+        return skill("captions", "--cues", str(src), "--fps", "30", "--out", str(tmp_path / "o.srt"), *a, cwd=tmp_path)
     code, res, raw, err = run()
     assert code == 0, raw + err
     assert parse_srt(tmp_path / "o.srt")[0][2] == ["가나다라 마바사아", "자차카타 파하가나"] and res["max_line_units"] == 16
@@ -600,6 +602,7 @@ def cues_run(tmp_path, srt, *args):
     """`captions --cues` at 30 fps on this SubRip text; the written cues and the printed result."""
     src = tmp_path / "in.srt"
     src.write_text(srt, encoding="utf-8")
+    (tmp_path / "o.srt").unlink(missing_ok=True)   # a test may lay out several times; `captions` refuses an existing --out
     code, res, raw, err = skill("captions", "--cues", str(src), "--fps", "30", "--out", str(tmp_path / "o.srt"), *args, cwd=tmp_path)
     assert code == 0, raw + err
     return parse_srt(tmp_path / "o.srt"), res
@@ -895,6 +898,7 @@ def speech_run(tmp_path, srt, spec, *args):
     t = transcript_file(tmp_path / "t.jsonl", spec)
     plain, _ = cues_run(tmp_path, srt, *args)
     src = tmp_path / "in.srt"
+    (tmp_path / "s.srt").unlink(missing_ok=True)
     code, res, raw, err = skill("captions", "--cues", str(src), "--speech", str(t), "--fps", "30", "--out", str(tmp_path / "s.srt"), *args, cwd=tmp_path)
     assert code == 0, raw + err
     return plain, parse_srt(tmp_path / "s.srt"), res

@@ -62,6 +62,12 @@ def _items(path: Path) -> list[dict]:
     return [{"text": w.text, "start": round(w.start, 3), "end": round(w.end, 3)} for w in read_transcript_line(path)]
 
 
+def _row_summary(row: Row) -> dict:
+    """What a row holds, without its words: they are in the file the caller gave, and drawn on the sheet."""
+    return {"source": row.source, "count": len(row.items),
+            "first_start": min((i["start"] for i in row.items), default=None), "last_end": max((i["end"] for i in row.items), default=None)}
+
+
 def sheet(media: Path, at: list[str], words: list[Path], out: Path) -> dict:
     info = ffmpeg.probe(media)
     if not info.audio:
@@ -84,6 +90,6 @@ def sheet(media: Path, at: list[str], words: list[Path], out: Path) -> dict:
     return {
         "sheet": str(out), "width": WIDTH,
         "windows": [{"start": w.start, "end": w.end, "y": y, "speech": [[round(max(s, w.start), 3), round(min(e, w.end), 3)] for s, e in speech if e > w.start and s < w.end],
-                     "rows": [{"source": r.source, "items": r.items} for r in w.rows]} for w, y in zip(drawn, places)],
+                     "rows": [_row_summary(r) for r in w.rows]} for w, y in zip(drawn, places)],
         "notes": notes,
     }

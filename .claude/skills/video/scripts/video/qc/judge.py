@@ -34,7 +34,7 @@ def _row(name, value, expected, tolerance, level, ok, reason=None):
 
 
 def judge(m: Measurements, target: str, expect_size: tuple[int, int] | None = None, expect_fps: float | None = None, expect_duration: float | None = None, lufs: float | None = None) -> dict:
-    """Each check is `fail` (required), `warn` (advice) or `info` (recorded only). A required check that fails puts its name in `failed`; an advisory one that fails, a loudness inside the warn band, or a value that could not be measured puts it in `warnings`. `pass` is false when anything failed."""
+    """Each check is `fail` (required), `warn` (advice) or `info` (recorded only). A required check that fails puts its name in `failed`, and one whose value could not be measured puts it in `unmeasured`; an advisory one that fails or could not be measured, or a loudness inside the warn band, puts it in `warnings`. `pass` is true only when nothing failed and nothing required went unmeasured: an unmeasured requirement is not shown to be met."""
     t = TARGETS[target]
     lim = LIMITS.get(target, {})
     rows: list[dict] = []
@@ -42,8 +42,10 @@ def judge(m: Measurements, target: str, expect_size: tuple[int, int] | None = No
 
     def add(name, value, expected, tolerance, ok, reason=None, level=None):
         lv = level or t.get(name, "info")
+        if ok is None and not reason:
+            reason = "not measured: the file does not report it"
         rows.append(_row(name, value, expected, tolerance, lv, ok, reason))
-        if (ok is None and lv != "info") or (ok is False and lv == "warn"):
+        if lv == "warn" and ok is not True:
             warn_names.add(name)
 
     add("container", m.container, "mp4", None, None if m.container is None else m.container == "mp4")
@@ -112,4 +114,5 @@ def judge(m: Measurements, target: str, expect_size: tuple[int, int] | None = No
     add("edit_list", m.has_elst, None, None, True, level="info")
 
     failed = [r["name"] for r in rows if r["pass"] is False and r["level"] == "fail"]
-    return {"target": target, "pass": not failed, "failed": failed, "warnings": [r["name"] for r in rows if r["name"] in warn_names], "checks": rows}
+    unmeasured = [r["name"] for r in rows if r["pass"] is None and r["level"] == "fail"]
+    return {"target": target, "pass": not failed and not unmeasured, "failed": failed, "unmeasured": unmeasured, "warnings": [r["name"] for r in rows if r["name"] in warn_names], "checks": rows}
