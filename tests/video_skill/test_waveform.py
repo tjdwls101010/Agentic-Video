@@ -247,7 +247,7 @@ def test_a_late_starting_audio_stream_is_drawn_and_measured_in_one_time(tmp_path
     movie = tmp_path / "late.mov"
     ffmpeg("-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=4.5", "-itsoffset", "0.5", "-i", str(wav), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", str(movie))
     for start, end in ((0.1, 4.1), (0.7, 3.7)):
-        code, res, raw, err = run(tmp_path, movie, "--at", f"{start}-{end}")
+        code, res, raw, err = run(tmp_path, movie, "--at", f"{start}-{end}", out=f"w{start}.png")   # an existing --out is refused
         assert code == 0, raw + err
         w = res["windows"][0]
         assert w["speech"] == [pytest.approx([1.2, 2.2], abs=0.02)]

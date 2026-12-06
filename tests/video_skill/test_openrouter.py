@@ -571,6 +571,7 @@ def test_a_reply_can_be_read_again_next_to_itself_after_the_transcript_is_delete
     provider.script = [OK_REPLY]
     run(tmp_path, audio, "--engine", "openrouter")
     (tmp_path / "t.jsonl").unlink()
+    (tmp_path / "t.txt").unlink()   # every file a run writes must be gone first, the text included
     code, res, raw, err = run(tmp_path, audio, "--from-json", str(tmp_path / "t.openrouter.json"))
     assert code == 0, raw + err
     assert res["engine"] == "openrouter" and res["cost_usd"] == 0

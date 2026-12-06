@@ -29,7 +29,7 @@ MIN_CHUNK = 1.0
 
 
 def _refuse_existing(*paths: Path) -> None:
-    """A corrected transcript and a paid reply are not replaced by accident."""
+    """A corrected transcript, its text and review files, and a paid reply are not replaced by accident: every file this run would write is checked before anything is recognised."""
     for p in paths:
         if p.exists():
             raise InputError(f"{p} already exists and may hold corrections or a paid reply: give another --out or delete it first")
@@ -112,7 +112,7 @@ def transcribe(media: Path, out: Path, *, engine: str | None = None, from_json: 
     if not info.audio:
         raise InputError(f"{media}: no audio stream")
     raw_json = out.with_suffix(".openrouter.json" if engine == "openrouter" else ".whisper.json")
-    _refuse_existing(out, *([raw_json] if engine else []))
+    _refuse_existing(out, out.with_suffix(".txt"), out.with_suffix(".review.json"), *([raw_json] if engine else []))
     if engine == "openrouter":
         openrouter.ready()
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -61,11 +61,11 @@ That comparison comes from one English documentary and has not been tested on Ko
 --from-json: an earlier run's raw reply instead of a new recognition, with no cost. Which engine it came from shows in its shape.
 Word edges: --snap auto moves them onto speech measured from the audio level for Whisper and leaves them for OpenRouter, whose edges are already on the voice and whose word ends would be cut short. With snapping, an edge put in silence moves inward to the speech edge, however far, staying inside the word; the first word of a stretch of speech may start earlier, and the last may end later, by at most --max-shift. Under continuous music the level never drops, so only the outer edges of that passage can move. Every word is then kept in order and at least a frame long, which can nudge a very short one.
 Long files: a file too big for one request is cut at silences and sent in pieces at once, as is any file longer than --chunk; the replies are merged. A failed run keeps nothing and is run again from the start; pieces that finished have been charged.
-For --out X.jsonl, writes X.jsonl as one `transcript.set` line (media-time ticks, confidence and speaker when the engine gives them), X.txt (one line per sentence or pause: [w<first>-w<last>] start-end text, with speakers and [sound] lines for sounds the engine named), and the raw reply as X.whisper.json or X.openrouter.json, reusable with --from-json, which writes no copy of it. An --out or raw reply that already exists is left alone: the command stops, so corrected words and a paid reply cannot be replaced by accident.
+For --out X.jsonl, writes X.jsonl as one `transcript.set` line (media-time ticks, confidence and speaker when the engine gives them), X.txt (one line per sentence or pause: [w<first>-w<last>] start-end text, with speakers and [sound] lines for sounds the engine named), and the raw reply as X.whisper.json or X.openrouter.json, reusable with --from-json, which writes no copy of it. If --out, X.txt, X.review.json or the raw reply already exists, it is left alone: the command stops before recognising anything, so corrected words and a paid reply cannot be replaced by accident.
 Before applying: correct misrecognised words (names, terms) by editing the text fields of --out in place, keeping start/end, and delete repeat or no_speech lines over music, which shifts the indices in X.txt and review: after applying, take word indices from transcript.inspect. Then apply with the `next` command; the transcript attaches to the media item, so every clip of it in every sequence gets it. Without --item the line reads as item null, which FilmCraft refuses and `captions --transcript` and `waveform --words` accept: before applying, fill in params.item in --out by hand rather than transcribing again, which would lose the corrections.
 Prints: {{"engine", "model" (null when --from-json does not say), "item", "language", "words", "seconds", "speech_seconds", "cost_usd" (what OpenRouter charged this run, null if it did not say; 0 for local and --from-json), "speakers", "audio_events", "snapped" (words with an edge moved), "unmatched" (words over no speech), "has_confidence", "review": [{{"i", "text", "start_s", "reason"}}] (at most {transcribe.REVIEW_SHOWN}; the rest in review_file), "review_total", "review_file", "out", "text", "raw", "next", "notes"}}.
 Review reasons: low_prob (the engine's word probability below {transcribe.LOW_PROB}, when it gives one); unmatched (no speech measured under the word); repeat (the same line in three or more consecutive lines, the usual hallucination over music or silence); no_speech (a segment Whisper's own no-speech test rejects; Whisper only); compressed (the first word of a stretch with more than {transcribe.COMPRESSED_RATE:.0f} words a second over {transcribe.COMPRESSED_WINDOW:.0f} s, which is faster than speech: the times there are wrong; passing does not prove them). Listen-free check: a repeat or no_speech line over background music is almost always invented.
-Exits: 0 written; 2 the media is missing or has no audio, a --from-json that is neither engine's, an --out or raw reply that already exists, an argument the provider refused (its message says which), or the command line must change; 1 ffmpeg, uvx or mlx-whisper failed, no API key, no credit, retries ran out, or a reply whose times are broken, in which case no transcript is written.
+Exits: 0 written; 2 the media is missing or has no audio, a --from-json that is neither engine's, an --out, X.txt, X.review.json or raw reply that already exists, an argument the provider refused (its message says which), or the command line must change; 1 ffmpeg, uvx or mlx-whisper failed, no API key, no credit, retries ran out, or a reply whose times are broken, in which case no transcript is written.
 
 """
 
@@ -120,6 +120,14 @@ Sources: --words takes transcript.set lines (from transcribe, with or without an
 Prints: {{"sheet", "width", "windows": [{{"start", "end", "y": {{"wave", "spectrum", "rows"}} ([top, bottom) in sheet pixels), "speech": [[start, end]] (the same speech measurement transcribe uses, in seconds, so you can often decide before opening the picture; empty for a window with no speech, or when the whole file's level is too flat to measure; a span over music proves nothing), "rows": [{{"source", "count", "first_start", "last_end"}}] (per --words file, how many of its items overlap the window and where the first starts and the last ends, null when none; the items themselves are in that file and labelled on the sheet)}}], "notes"}}. Read the sheet image to see it.
 Exits: 0 written; 2 no window, more than {waveform.MAX_WINDOWS} windows, a window under {waveform.MIN_WINDOW_SECONDS} s, over {waveform.MAX_WINDOW_SECONDS} s or outside the media, more than {waveform.MAX_SOURCES} --words files, one that cannot be read, or media with no audio; 1 ffmpeg is missing or failed.
 """
+
+
+def new_file(text: str) -> Path:
+    """An --out that must not exist yet: a later call does not overwrite what an earlier one returned, such as a SubRip the user corrected or a sheet already read."""
+    path = Path(text)
+    if path.exists():
+        raise argparse.ArgumentTypeError(f"{text} already exists: give a new name (an earlier result is never overwritten)")
+    return path
 
 
 def size_arg(text: str) -> tuple[int, int]:
@@ -184,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("timeline", help="summary of a sequence on stdout, every clip in a detail file", description=TIMELINE_DESC, formatter_class=fmt)
     add_source(p)
     p.add_argument("--sequence", type=int, metavar="ITEM", help="the sequence's project item id (default: the active sequence). Naming one makes it active, which in the app brings its timeline tab to the front")
-    p.add_argument("--out", type=Path, required=True, metavar="DETAIL.json", help="where to write the detail document (parent folders are created)")
+    p.add_argument("--out", type=new_file, required=True, metavar="DETAIL.json", help="where to write the detail document (parent folders are created); must not exist yet")
     p.set_defaults(run=lambda a: timeline.report(source_of(a), a.out.resolve(), a.sequence))
 
     p = sub.add_parser("qc", help="technical delivery checks of a rendered file against a target", description=QC_DESC + qc.HELP_TABLE, formatter_class=fmt)
@@ -207,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--overlay", choices=[*frames.SAFE_ZONES, "all"], help="draw a vertical platform's UI areas and safe box (9:16 frames only)")
     p.add_argument("--cols", type=int, default=4, metavar="N", help="tiles per row (default 4)")
     p.add_argument("--width", type=int, metavar="PX", help="width of one tile (default 480 landscape, 320 vertical)")
-    p.add_argument("--out", type=Path, required=True, metavar="SHEET.png", help="where to write the sheet")
+    p.add_argument("--out", type=new_file, required=True, metavar="SHEET.png", help="where to write the sheet; must not exist yet")
     p.set_defaults(run=lambda a: frames.sheet(a.out.resolve(), project=a.project.resolve() if a.project else None, media=a.media.resolve() if a.media else None,
                                               at=a.at, every=a.every, cuts=a.cuts, overlay=a.overlay, cols=a.cols, width=a.width))
 
@@ -217,7 +225,7 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--bridge", metavar="127.0.0.1:PORT", help="read it from the running app (unsaved edits included)")
     src.add_argument("--transcript", type=Path, metavar="X.jsonl", help="read a transcribe line with no project (its item may be empty); times are media times")
     src.add_argument("--cues", type=Path, metavar="IN.srt", help="cues written elsewhere (a translation, or captions from elsewhere): those that fit keep their lines, the rest are laid out again")
-    p.add_argument("--out", type=Path, required=True, metavar="X.srt", help="where to write the SubRip file")
+    p.add_argument("--out", type=new_file, required=True, metavar="X.srt", help="where to write the SubRip file; must not exist yet, so a corrected one is never replaced")
     p.add_argument("--font", metavar="FAMILY", help=f"caption font family, installed (fonts.list); default {captions.DEFAULT_FONT}")
     p.add_argument("--size", type=float, metavar="N", help="captions.setStyle size, relative to a 1080-line frame (default 54 landscape, 40 vertical)")
     p.add_argument("--margin", type=float, metavar="M", help="captions.setStyle margin, fraction of frame height from the anchored edge (default 0.08 landscape, 0.40 vertical)")
@@ -256,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("media", type=Path, metavar="MEDIA", help="the media file to draw")
     p.add_argument("--at", nargs="+", required=True, metavar="A-B", help="windows, in seconds (137.5-140) or timecode at the media's rate (00:02:17:15-00:02:20:00)")
     p.add_argument("--words", nargs="+", type=Path, default=[], metavar="FILE", help="transcript.set lines or SubRip files to draw as rows, labelled with the file's name")
-    p.add_argument("--out", type=Path, required=True, metavar="SHEET.png", help="where to write the sheet")
+    p.add_argument("--out", type=new_file, required=True, metavar="SHEET.png", help="where to write the sheet; must not exist yet")
     p.set_defaults(run=lambda a: waveform.sheet(a.media.resolve(), a.at, [f.resolve() for f in a.words], a.out.resolve()))
 
     p = sub.add_parser("doctor", help="what must be fixed before the first command, and the commands that fix it", description=DOCTOR_DESC, formatter_class=fmt)
@@ -264,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("graphic", help="a local HTML page rendered to a transparent MOV (with its sound) or PNG still for FilmCraft", description=GRAPHIC_DESC, formatter_class=fmt)
     p.add_argument("page", type=Path, metavar="PAGE.html", help="the page to render, a local HTML file")
-    p.add_argument("--out", type=Path, required=True, metavar="X.mov|X.png", help="what to write, chosen by extension: .mov a transparent ProRes 4444 movie, .png one transparent still. An existing file is replaced only after the new one is written and verified")
+    p.add_argument("--out", type=Path, required=True, metavar="X.mov|X.png", help="what to write, chosen by extension: .mov a transparent ProRes 4444 movie, .png one transparent still. Unlike the other commands' --out, an existing file is replaced on purpose (a re-render), and only after the new one is written and verified")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--project", type=Path, metavar="P.fcproj", help="take the frame size and rate from this project's sequence (headless)")
     src.add_argument("--bridge", metavar="127.0.0.1:PORT", help="take them from the running app's sequence")
