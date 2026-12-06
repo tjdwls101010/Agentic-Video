@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from video.errors import InputError
-from video.timecode import seconds, ticks
+
+from .ticks import seconds, ticks
 
 
 @dataclass
@@ -42,6 +43,6 @@ def read_transcript_line(path: Path) -> list[TranscriptWord]:
         lines = [json.loads(l) for l in Path(path).read_text().splitlines() if l.strip()]
         if len(lines) != 1 or lines[0].get("id") != "transcript.set":
             raise ValueError("expected one transcript.set line")
-        return [TranscriptWord(str(w["text"]), seconds(int(w["start"])), seconds(int(w["end"])), w.get("speaker"), w.get("confidence")) for w in lines[0]["params"]["transcript"]["words"]]
+        return [TranscriptWord(str(w["text"]), float(seconds(int(w["start"]))), float(seconds(int(w["end"]))), w.get("speaker"), w.get("confidence")) for w in lines[0]["params"]["transcript"]["words"]]
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
         raise InputError(f"{path}: not a transcript.set line ({e})") from None

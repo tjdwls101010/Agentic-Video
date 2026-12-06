@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 from video.filmcraft import Sequence, Source, read_sequence
-from video.timecode import seconds
 
 __all__ = ["summarize", "detail", "report"]
 
@@ -29,8 +28,8 @@ def summarize(seq: Sequence) -> dict:
 def detail(seq: Sequence) -> dict:
     tc = seq.timecode
 
-    def frame(t: int) -> int:
-        return seq.rate.frame_at(t)
+    def frame(t) -> int:
+        return seq.rate.frame_of_seconds(t)
 
     clips = []
     for t in seq.tracks:
@@ -38,7 +37,7 @@ def detail(seq: Sequence) -> dict:
             row = {
                 "clip": c.id, "item": c.item, "name": c.name, "track": c.track,
                 "start_tc": tc(c.start_frame), "end_tc": tc(c.end_frame),
-                "src_in_s": round(seconds(c.source_in), 3), "src_out_s": round(seconds(c.source_out), 3),
+                "src_in_s": round(float(c.source_in), 3), "src_out_s": round(float(c.source_out), 3),
                 "speed": c.speed, "reverse": c.reverse, "gain_db": c.gain_db, "effects": c.effects, "enabled": c.enabled,
             }
             for k in ("scale", "position", "opacity"):

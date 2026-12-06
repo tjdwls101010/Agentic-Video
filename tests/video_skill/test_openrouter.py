@@ -984,8 +984,8 @@ def late_audio_movie(tmp_path, bursts, total, offset):
 def decoded_speech(data: str, d: Path, name: str):
     f = d / name
     f.write_bytes(base64.b64decode(data))
-    from video import ffmpeg as ff
-    spans, _ = ff.measured_speech(f)
+    from video import ffmpeg as ff, speech
+    spans, _ = speech.measured(ff.envelope(f, speech.MEASURE_HOP))
     f.unlink()
     return spans
 
