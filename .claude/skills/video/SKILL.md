@@ -1,44 +1,43 @@
 ---
 name: video
 description: >-
-  Make and edit video with FilmCraft, the open-source Premiere-style editor, and EffectCraft, its After Effects-style compositor, both installed locally and driven through `filmcraft-cli` (headless or the running app) and `effectcraft-cli` (headless), with graphics designed in code (HTML/CSS/SVG/Canvas) or as EffectCraft compositions, and pictures generated with gpt-image through the user's Codex CLI, rendered onto the edit: cuts and transcript-based edits, vertical Shorts/Reels/TikTok, montages, titles and motion graphics, compositing, motion tracking, mattes and rotoscoping, keying, sound effects, audio mix and loudness, color, word-timed transcripts and captions (with or without an edit), QC-checked exports, and handoff to Premiere or Resolve. Use whenever the user wants a video cut, transcribed, captioned, reframed, graded, mixed, composited, given graphics or effects, or exported, or mentions FilmCraft, EffectCraft, a .fcproj or a .ecproj. Triggers include: 영상 편집, 컷편집, 자막, 전사, 받아쓰기, 화자 구분, SRT, 쇼츠, 릴스, 몽타주, 모션 그래픽, 타이틀, 효과음, 색보정, 내보내기, 합성, 트래킹, 추적, 로토, 크로마키, VFX, .fcproj, .ecproj, FilmCraft, EffectCraft. Not for downloading or summarizing a video, still images such as thumbnails or posters, slide decks, or developing FilmCraft's or EffectCraft's own source code.
+  Make and edit video with FilmCraft, the open-source Premiere-style editor, installed locally and driven through `filmcraft-cli` (headless or the running app), with graphics designed in code (HTML/CSS/SVG/Canvas) rendered onto the edit: cuts and transcript-based edits, vertical Shorts/Reels/TikTok, montages, titles and motion graphics, sound effects, audio mix and loudness, color, word-timed transcripts and captions (with or without an edit), QC-checked exports, and handoff to Premiere or Resolve. Use whenever the user wants a video cut, transcribed, captioned, reframed, graded, mixed, given graphics or effects, or exported, or mentions FilmCraft or a .fcproj. Triggers include: 영상 편집, 컷편집, 자막, 전사, 받아쓰기, 화자 구분, SRT, 쇼츠, 릴스, 몽타주, 모션 그래픽, 타이틀, 효과음, 색보정, 내보내기, .fcproj, FilmCraft. Not for downloading or summarizing a video, still images such as thumbnails or posters, slide decks, or developing FilmCraft's own source code.
 allowed-tools:
   - Bash(filmcraft-cli *)
-  - Bash(effectcraft-cli *)
   - Bash(uv run "${CLAUDE_SKILL_DIR}/scripts/cli.py" *)
   - Bash(ffprobe *)
   - Bash(ffmpeg -i * -c copy -movflags +faststart *)
 ---
 
-# Making video with FilmCraft and EffectCraft
+# Making video with FilmCraft
 
-`filmcraft-cli commands <filter>` and `filmcraft-cli describe <id>` own FilmCraft's commands and parameters, and `effectcraft-cli commands --filter <text>` and `effectcraft-cli exec command.describe` EffectCraft's. This skill holds what those do not say, and tools neither app has, called as `uv run "${CLAUDE_SKILL_DIR}/scripts/cli.py" <tool> …`; its `--help` lists them and each `<tool> --help` owns its numbers, outputs and exit codes.
+`filmcraft-cli commands <filter>` and `filmcraft-cli describe <id>` own FilmCraft's commands and parameters. This skill holds what those do not say, and tools FilmCraft lacks, called as `uv run "${CLAUDE_SKILL_DIR}/scripts/cli.py" <tool> …`; its `--help` lists them and each `<tool> --help` owns its numbers, outputs and exit codes.
 
 ## Working with the user
 
 - You edit together with the user, usually over many turns. Taste is theirs to decide and yours to offer: cut rhythm, transitions, how much pause or filler to keep, caption and title design, graphics, the look, how music ends, shot order. When a choice collides with a platform requirement or a fact below, say so once with the consequence.
 - With no idea behind the order, a montage has come out cycling through the sources in file order, which gives the user nothing to judge.
-- `${CLAUDE_SKILL_DIR}/data/`, when it exists, is the user's record of earlier work, and what is there is what they chose (each piece's project, the pages and compositions in its `graphics/`, the generated pictures with what they chose and said about them (`imagegen.json` beside the pictures), the exported video), so it is where their taste can be read. An earlier piece shows what that piece needed, not a rule for the next one. By this skill's convention a new piece goes in `data/<piece>/` unless the user names another folder, so it joins that record.
+- `${CLAUDE_SKILL_DIR}/data/`, when it exists, is the user's record of earlier work, and what is there is what they chose (each piece's project, the pages in its `graphics/`, the exported video), so it is where their taste can be read. An earlier piece shows what that piece needed, not a rule for the next one. By this skill's convention a new piece goes in `data/<piece>/` unless the user names another folder, so it joins that record.
 - A trim, a transition, a caption style or a title's wording is quick to change and to show again, so a wrong one costs the user a sentence.
-- Some things cost more to undo, each for its own reason: which segments a highlight or summary keeps (what matters in it is something the user knows and the footage does not; a list of candidate segments is read in a moment, while captions, graphics and a mix built on a rejected selection are redone), the overall look, overwriting a project you were handed (`--save` has no undo across calls), and a model download (it stays on the user's machine, in an app's data folder outside the piece). A long export or analysis costs waiting, not undoing; a round of generated pictures costs waiting and part of the Codex allowance the user's other Codex work draws on.
+- Some things cost more to undo, each for its own reason: which segments a highlight or summary keeps (what matters in it is something the user knows and the footage does not; a list of candidate segments is read in a moment, while captions, graphics and a mix built on a rejected selection are redone), the overall look, overwriting a project you were handed (`--save` has no undo across calls), and a model download (it stays on the user's machine, outside the piece). A long export or analysis costs waiting, not undoing.
 
 ## Before you hand something over
 
 - A rendered deliverable passes `qc` for its target. Its checks mix platform requirements with conventions and this skill's own decisions, which its `--help` tells apart; passing says nothing about the piece itself, and a file that is not a deliverable for that target (a silent graphic, another size) fails checks that do not apply to it.
 - A cut can end a sentence early or join words into something nobody said, and no frame shows it: the final cut's words (`transcript.inspect`), read with what comes before and after them, do, though the transcript itself can be wrong. `timeline --project` summarises the `.fcproj` as saved on disk, which can differ from the app's unsaved state.
-- A page or a composition can look right in its own frame and different over the edit, and one that moves differs entering, at its fullest and leaving: when FilmCraft composites it, `frames --project` shows it there. `fallback` fonts and `blocked` requests in `graphic`'s output, and a font EffectCraft substituted, change the picture.
+- A page can look right in its own frame and different over the edit, and one that moves differs entering, at its fullest and leaving: when FilmCraft composites it, `frames --project` shows it there. `fallback` fonts and `blocked` requests in `graphic`'s output change the picture.
 - What a result does not show: you cannot hear the cut, so how its audio flows is unverified, and `waveform` draws signal and timing, not how it sounds.
-- What the user can open and change again is the edit as its `.fcproj`, a composition as its `.ecproj` and a graphic as its page. A change ffmpeg makes to picture or sound leaves a file but is recorded in no project, so the user cannot open it to adjust it; the lossless remux `qc` names changes no picture or sound.
+- What the user can open and change again is the edit as its `.fcproj` and a graphic as its page. A change ffmpeg makes to picture or sound leaves a file but is recorded in no project, so the user cannot open it to adjust it; the lossless remux `qc` names changes no picture or sound.
 
 ## Before the first command
 
-- `doctor` says what blocks the tools on this machine and gives the commands that fix it. A CLI whose version differs from its app gives no warning when it saves; the user meets it when the app refuses a project saved with a newer schema. An optional item, EffectCraft among them, matters only when the task needs it.
-- Both apps release often, so a sentence here can describe an older version: where it and the installed CLI disagree, the CLI is right.
+- `doctor` says what blocks the tools on this machine and gives the commands that fix it. A CLI whose version differs from its app gives no warning when it saves; the user meets it when the app refuses a project saved with a newer schema. An optional item matters only when the task needs it.
+- FilmCraft releases often, so a sentence here can describe an older version: where it and the installed CLI disagree, the CLI is right.
 
 ## Headless or the running app
 
 - Headless calls (`filmcraft-cli --project P.fcproj --save …`) change the file on disk and show nothing on screen; the running app (bridge) shows each change to whoever is watching. Headless has no autosave: what a call did without `--save` is gone when it ends.
-- A project open in an app and changed on disk is overwritten by whichever saves later, losing the other's unsaved or later changes. An `.ecproj` open in EffectCraft is the same, and `effectcraft-cli`'s lock only keeps two CLI runs apart. Working headless does not rule it out, since the user may have the project open.
+- A project open in an app and changed on disk is overwritten by whichever saves later, losing the other's unsaved or later changes. Working headless does not rule it out, since the user may have the project open.
 
 ## How filmcraft-cli fails quietly
 
@@ -50,11 +49,11 @@ allowed-tools:
 - Narration (`tts.*`) has English voices only; Korean text is refused with a message that does not say why.
 - Text layers default to Inter, which has no Hangul, so Korean text needs an installed Korean family (`fonts.list`); a render shows whether it drew.
 - A HEIC still is refused with a container error that does not name the format.
-- Lumetri and FilmCraft-only effects do not travel in a handoff; say which. Importing an FCP7 XML merges it into the open project and makes its sequence the active one.
+- Lumetri and FilmCraft-only effects do not travel in a handoff; say which. An FCP7 XML from `file.exportInterchange` reports a native graphic it leaves out but leaves the captions out without a word. Importing an FCP7 XML merges it into the open project and makes its sequence the active one.
 
 ## Seeing and hearing the edit
 
-- You cannot play anything. Picture: `frames`; one frame of a composition, `effectcraft-cli render-frame` (comp time, `--transparent` for alpha). Sound: `waveform`, which draws signal and timing with word boxes over it. The edit: `timeline` summarises it; `inspect sequence` holds everything and grows with every clip.
+- You cannot play anything. Picture: `frames`. Sound: `waveform`, which draws signal and timing with word boxes over it. The edit: `timeline` summarises it; `inspect sequence` holds everything and grows with every clip.
 - Rendering 10-bit AV1/HEVC is slow per frame.
 
 ## What does not depend on taste
@@ -78,46 +77,24 @@ allowed-tools:
 
 When: a title, lower third, callout, number or chart, how an inserted image is shown, an intro, an effect on the footage itself, or a motion graphic on its own.
 
-Where it is made changes what is left for the user to change, what can see the footage, and what the trip between the apps costs.
+Where it is made changes what is left for the user to change and what can see the footage.
 
-- What is left, and where it changes: FilmCraft's native text and shapes stay editable element by element in FilmCraft and are dropped from an FCP7 XML handoff. A page rendered with `graphic` (read its `--help` before the first page) changes only by editing its code and rendering again. An EffectCraft composition stays an `.ecproj` the user can open and change in EffectCraft. Inside FilmCraft a page or a composition is a rendered clip: FilmCraft can place, time and filter it, but what is inside it changes only where it was made.
-- Whether it needs the footage's pixels: FilmCraft works on a clip's own pixels, with its effects, a blur or mosaic in a mask that follows a subject (`masks.track`), keying and stabilising. EffectCraft also moves one layer by a point tracked in another (a label that follows a subject) and separates a subject from its picture with a matte (text behind a person). A page sees only the files given to it, not the edit underneath it: pushing in on the person speaking works on the footage (FilmCraft's Motion, or a comp), while pushing in on one spot of an image shown on screen is movement inside the graphic.
-- Layout: a page lays itself out around its text. A composition places by coordinates, and a box that follows its text's length is an expression (`sourceRectAtTime`), which works headless. Keyframing FilmCraft's native graphics takes repeated test renders.
-- FilmCraft to EffectCraft: FCP7 XML (`file.exportInterchange`, then `file.importTimeline`) carries each clip's place, length, trim, Motion and a constant speed change, with its sound as layers of their own. Effects are dropped with a warning from EffectCraft only, FilmCraft's graphics with one from both, and captions with none. There is no live link: a later change to the edit is not in the comp.
-- EffectCraft back to FilmCraft: what the render holds decides how it goes back. An overlay with alpha (ProRes 4444, the footage's picture off) goes on a track above the clip; a render that remakes the whole picture takes the clip's place, since on top its picture hides the original and its sound plays over or replaces the original's, depending on the audio track it lands on. A comp that came through interchange holds the edit's sound and `render` includes it unless `--audio off`, so an overlay placed with the default audio target replaces the speech on A1. A whole-comp render placed at the sequence start lines up frame for frame; a range render (`--start` to `--end`, end excluded) carries no timecode, so where it goes is a number you carry. FilmCraft keeps a placed clip's length, so a shorter render written to the same path holds its last frame to the old end without a warning. HLG footage comes back in other colours: FilmCraft tone-maps it into a Rec. 709 sequence, and a default EffectCraft project does not.
-- Partial transparency: FilmCraft blends in linear light and a default EffectCraft project blends its layers in gamma (`file.projectSettings {"blendLinear": true}` changes that), so a partly transparent layer placed in FilmCraft looks different over the picture than in EffectCraft's own frame, a browser or an ffmpeg composite: a dark layer weaker and a light one stronger. The render of whatever composites it shows it.
-
-## Generated pictures
-
-When: running `imagegen`, or placing, fixing or matching what it made.
-
-- `imagegen` asks gpt-image for a picture through the user's Codex login: the prompt and every `imagegen --ref` image leave this machine for OpenAI, a frame of the footage or someone's photo included. Codex keeps its own copy of each picture and a session for each call in the user's Codex folder, outside the piece. How gpt-image reads a prompt is in `imagegen --help`.
-- Every try, with its prompt and references, is in the folder's `imagegen.json`, and its `contact-sheet.html` is where the user sees the candidates at full size; `imagenote` adds which picture they chose, what they said about it in their words, and your assessment, which is where a later session reads how a picture was made and why it was picked.
-
-## How effectcraft-cli fails quietly
-
-When: driving `effectcraft-cli`. Unknown options and unknown top-level parameter keys are refused, unlike in filmcraft-cli; these are not.
-
-- A call with no project, or whose project after the subcommand does not end in `.ecproj`, runs on the built-in demo project and exits 0; `--project` opens the path as given. `--save-as` with neither a project nor `--empty` saves the demo's compositions along with the new work. `--save` writes only after a command that can change the project (`exec`, `run`, `set`, `script`) and is ignored without a word by `render`, `render-frame`, `info`, `props` and `get`.
-- Every call is a fresh session: layer and key selection, the matte model chosen with `roto.model.select`, and `prefs.set` do not carry over.
-- `set --time` and the commands that add or set a key (`prop.addKey`, `prop.set`, `keys.set`) take layer time unless given `timeBase: "comp"` (`set` takes none), while other key commands say in their own description which time they take; and layer time 0 is the layer's `start`, not its In point; a trimmed clip that came through interchange has a `start` other than 0. `render-frame` and `get` take comp time, and a key's `compTime` in the result shows where it landed.
-- A font that is not installed draws in Inter without an error; `file.findMissing {"what":"fonts"}` names a layer's missing font but not one set on a range of characters (`text.fonts` lists what is installed). No emoji tried drew in colour: some drew as empty space (😀, ✅) and others as a plain stand-in, depending on the emoji and the text around it, and only the render shows which.
-- Footage the built-in decoder cannot read (H.264 4:2:2, for one) imports without an error, is not marked missing and renders black with exit 0; only a line on stderr says why.
-- Most built-in templates fill the frame with layers of their own (a background, photos), so a `--transparent` render of one comes out opaque, without a warning, until those layers are removed.
-- Mattes: on a subject told apart by shape rather than colour, the built-in engine's Object Matte can report every frame computed and give a matte the size of the clicked point, and its Roto Brush a partial one. A learned model runs on the CPU and stays in the user's EffectCraft data folder, outside the piece: MobileSAM by download, SAM 2 only from a weights file the user has. An Object Matte or Roto Brush matte is kept in the project only when frozen (`objectMatte.freeze`, `roto.freeze`) in the call that computed it; otherwise the call that renders it computes it again with its own engine, the built-in one, without an error. Outside an Object Matte's tracked span (`before`/`after` frames) the layer is transparent everywhere. These commands report success whatever the matte looks like; `render-frame --transparent` shows it.
+- What is left, and where it changes: FilmCraft's native text and shapes stay editable element by element in FilmCraft and are dropped from an FCP7 XML handoff (`file.exportInterchange`). A page rendered with `graphic` (read its `--help` before the first page) changes only by editing its code and rendering again. Inside FilmCraft a page is a rendered clip: FilmCraft can place, time and filter it, but what is inside it changes only in the page.
+- Whether it needs the footage's pixels: FilmCraft works on a clip's own pixels, with its effects, a blur or mosaic in a mask that follows a subject (`masks.track`), keying and stabilising. A page sees only the files given to it, not the edit underneath it: pushing in on the person speaking works on the footage (FilmCraft's Motion), while pushing in on one spot of an image shown on screen is movement inside the graphic.
+- Layout: a page lays itself out around its text. Keyframing FilmCraft's native graphics takes repeated test renders.
+- Partial transparency: FilmCraft blends in linear light, so a partly transparent layer placed in FilmCraft looks different over the picture than in a browser or an ffmpeg composite: a dark layer weaker and a light one stronger. The render of whatever composites it shows it.
 
 ## Delivery
 
 - With marks set, an export's default range is In to Out; `range: "entire"` takes everything. A render shows captions, but whether an export burns them or writes a sidecar is set by `burnCaptions` and `captionSidecar`. The loudness target is the `qc` target's value or one the user set.
 - An export with `--allow-offline` reports success while holding placeholder frames for missing media; `media.findMissing` relinks it.
 - YouTube chapters go in the description as timestamps, not into the MP4.
-- An H.264 MP4 rendered by EffectCraft puts `moov` at the end, and EffectCraft has no command that sets loudness: when a piece's sound has to meet a loudness target, a FilmCraft export sets it.
 
 ## Working files
 
-- By this skill's convention every piece has the same shape, which is how a later session finds its way in: the project and its deliverables at the piece's root; `assets/` for material brought in, copied in with `cp -c`; `graphics/` for pages, compositions (`.ecproj`) and their renders, with generated pictures, their ledger and contact sheet in `graphics/imagegen/`; `etc/` for the rest (tool outputs, transcripts and caption drafts worth keeping), throwaway files such as frame sheets not kept. Deleting material or a render a project plays breaks the project. Both apps store media by absolute path, so the folder opens in place; moved elsewhere, FilmCraft reports the media offline and refuses to render (`media.autoRelink` reconnects it), while EffectCraft renders it black without marking it missing until `footage.check {"wait": true}` runs in the same call (`file.relinkFootage` reconnects it). A file written elsewhere on the user's machine is one they did not ask for and will not find, and one in `/tmp` may be unreadable in a restricted session.
+- By this skill's convention every piece has the same shape, which is how a later session finds its way in: the project and its deliverables at the piece's root; `assets/` for material brought in, copied in with `cp -c`; `graphics/` for pages and their renders; `etc/` for the rest (tool outputs, transcripts and caption drafts worth keeping), throwaway files such as frame sheets not kept. Deleting material or a render a project plays breaks the project. FilmCraft stores media by absolute path, so the folder opens in place; moved elsewhere, FilmCraft reports the media offline and refuses to render (`media.autoRelink` reconnects it). A file written elsewhere on the user's machine is one they did not ask for and will not find, and one in `/tmp` may be unreadable in a restricted session.
 - The bundled tools get their dependencies through `uv run` and `uvx`; the only global installs are those `doctor` lists.
-- `FilmCraft Previews/`, next to every saved project with a sequence, is FilmCraft's render cache, not an output, and so is the empty `.<name>.lock` both CLIs leave beside a project saved in place.
+- `FilmCraft Previews/`, next to every saved project with a sequence, is FilmCraft's render cache, not an output, and so is the empty `.<name>.lock` filmcraft-cli leaves beside a project saved in place.
 
 ## Working in the running app
 
