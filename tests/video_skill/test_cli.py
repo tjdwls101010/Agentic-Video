@@ -23,8 +23,8 @@ def test_an_output_that_cannot_be_written_is_reported_as_json_with_exit_1(tmp_pa
     assert set(out) == {"error"} and "/dev/null" in out["error"] and "Traceback" not in err   # names the path the system refused (here the folder that cannot be made)
 
 
-def test_a_name_the_system_refuses_while_the_arguments_are_read_is_json_too(tmp_path):
-    """The --out check itself asks the file system; a name too long for it fails there, before the command runs."""
+def test_a_name_the_system_refuses_is_json_too(tmp_path):
+    """A file name longer than the file system allows: refused by the system, reported as one JSON document."""
     code, out, raw, err = skill("captions", "--transcript", str(transcript(tmp_path / "t.jsonl")), "--out", str(tmp_path / ("a" * 300 + ".srt")), cwd=tmp_path)
     assert code == 1 and out is not None and set(out) == {"error"} and "too long" in out["error"], raw + err
 
@@ -85,8 +85,8 @@ def test_an_existing_timeline_detail_is_refused(tmp_path):
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("sibling", ["x.txt", "x.review.json"])
-def test_transcribe_refuses_before_recognising_when_a_sibling_it_writes_exists(tmp_path, sibling):
+@pytest.mark.parametrize("sibling, dangling", [("x.txt", False), ("x.review.json", False), ("x.txt", True)])
+def test_transcribe_refuses_before_recognising_when_a_sibling_it_writes_exists(tmp_path, sibling, dangling):
     """`transcribe` writes X.jsonl, X.txt, sometimes X.review.json and the raw reply; any of them already there may hold the user's corrections."""
     movie = make_av(tmp_path / "m.mp4", 12, rate="30", size="320x180")   # the fixture's words run to about 10 s
     fixture = Path(__file__).parent / "fixtures/say_ko.scribe.json"
@@ -94,10 +94,16 @@ def test_transcribe_refuses_before_recognising_when_a_sibling_it_writes_exists(t
     assert code == 0, raw + err   # control: from a clean folder it writes
     for f in tmp_path.glob("x.*"):
         f.unlink()
-    kept(tmp_path / sibling)
+    if dangling:   # a link whose target is gone is still something there
+        (tmp_path / sibling).symlink_to(tmp_path / "gone.txt")
+    else:
+        kept(tmp_path / sibling)
     code, out, raw, err = skill("transcribe", str(movie), "--out", str(tmp_path / "x.jsonl"), "--from-json", str(fixture), "--snap", "off", cwd=tmp_path)
     assert code == 2 and sibling in out["error"] and not (tmp_path / "x.jsonl").exists()
-    assert (tmp_path / sibling).read_text() == "an earlier result\n"
+    if dangling:
+        assert not (tmp_path / "gone.txt").exists()
+    else:
+        assert (tmp_path / sibling).read_text() == "an earlier result\n"
 
 
 @needs_ffmpeg
