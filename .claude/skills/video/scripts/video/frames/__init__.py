@@ -91,7 +91,7 @@ def sheet(out: Path, *, project: Path | None = None, media: Path | None = None, 
             f = frames[i]
             if project is not None:
                 # the middle of the frame, so float seconds cannot round into its neighbour
-                return render(project, float((rate.start_of(f) + rate.start_of(f + 1)) / 2), paths[i], w / size[0])
+                return render(project, rate.middle_of(f), paths[i], w / size[0])
             return ffmpeg.extract_frame(media, max(rate.seconds_of(f) - 1e-4, 0), paths[i], w)
 
         with ThreadPoolExecutor(max_workers=4) as pool:

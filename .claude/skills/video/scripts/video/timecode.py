@@ -55,6 +55,11 @@ class Rate:
     def seconds_of(self, frame: int) -> float:
         return float(self.start_of(frame))
 
+    def middle_of(self, frame: int) -> float:
+        """The instant halfway through `frame`, as float seconds that cannot round into a neighbour."""
+        a, b = self.start_of(frame), self.start_of(frame + 1)
+        return (a.numerator * (_GRID // a.denominator) + b.numerator * (_GRID // b.denominator)) / 2 / _GRID
+
     @property
     def timecode_base(self) -> int:
         """Frames counted per timecode second: 30 for 29.97, 24 for 23.976."""
