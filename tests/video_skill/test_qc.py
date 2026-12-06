@@ -90,6 +90,14 @@ def test_everything_measured_and_inside_the_limits_passes_with_nothing_unmeasure
     assert r["pass"] is True and r["unmeasured"] == [] and r["failed"] == []
 
 
+def test_every_check_left_unmeasured_says_why():
+    """A raw stream records no duration; asked for one, the check cannot be judged, and the row says so."""
+    r = qc.judge(qc.Measurements(**{**SILENT, "integrated": -14.0, "true_peak": -2.0, "loudness_reason": None, "duration": None}), "shorts", expect_duration=10.0)
+    c = check(r, "duration")
+    assert c["pass"] is None and "duration" in r["unmeasured"] and c["reason"]
+    assert all(row["reason"] for row in r["checks"] if row["pass"] is None)
+
+
 # -- the command on real files -------------------------------------------------------------------------------------------
 
 def test_a_youtube_master_passes_and_its_loudness_agrees_with_a_second_meter(tmp_path):
@@ -186,7 +194,7 @@ def test_unreadable_file_is_a_usage_error(tmp_path):
 def test_help_carries_the_criteria_table_with_its_authority():
     code, out, raw, err = skill("qc", "--help")
     assert code == 0
-    for word in ("youtube", "shorts", "reels", "tiktok", "broadcast-kr", "-14", "-24", "dBTP", "Prints:", "Exits:", "3"):
+    for word in ("youtube", "shorts", "reels", "tiktok", "broadcast-kr", "-14", "-24", "dBTP", "Prints:", "Exits:", "3", "unmeasured", "could not be measured"):
         assert word in raw, word
     assert re.search(r"regulation|platform spec|measured|practice|decision", raw)
 

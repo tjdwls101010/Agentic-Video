@@ -130,7 +130,7 @@ def test_too_many_frames_is_refused_with_the_count(tmp_path):
 def test_help_names_modes_overlay_table_and_outputs():
     code, out, raw, err = skill("frames", "--help")
     assert code == 0
-    for word in ("--project", "--media", "--at", "--cuts", "--every", "--overlay", "shorts", "reels", "tiktok", "Prints:", "Exits:", "file.saveCopy"):
+    for word in ("--project", "--media", "--at", "--cuts", "--every", "--overlay", "shorts", "reels", "tiktok", "Prints:", "Exits:", "file.saveCopy", "first frame after the transition", "must not exist yet"):
         assert word in raw, word
 
 

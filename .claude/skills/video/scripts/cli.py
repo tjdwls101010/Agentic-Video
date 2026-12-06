@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -22,7 +23,7 @@ EXIT_OK, EXIT_TOOL, EXIT_USAGE, EXIT_QC_FAIL = 0, 1, 2, 3
 
 ROOT_EPILOG = """\
 Every command prints one JSON document on stdout; progress and diagnostics go to stderr.
-Exit codes: 0 success; 1 an external tool (filmcraft-cli, ffmpeg, mlx-whisper, OpenRouter, Chrome) failed or is missing, and the JSON carries `error` and `stderr_tail`; or the system refused (a file that cannot be read or written), and it carries `error`; or, from `doctor` only, a required check failed, and it carries `ok`, `checks` and `next`; 2 the command line must change, and the JSON carries `error` and the `help` to read; 3 only from `qc`, when a required check failed or could not be measured.
+Exit codes: 0 success; 1 an external tool (filmcraft-cli, ffmpeg, mlx-whisper, OpenRouter, Chrome) failed or is missing, and the JSON carries `error` (with `stderr_tail` and `command` when the tool left them); or the system refused (a file that cannot be read or written), and it carries `error`; or, from `doctor` only, a required check failed, and it carries `ok`, `checks` and `next`; 2 the command line must change, and the JSON carries `error` and the `help` to read; 3 only from `qc`, when a required check failed or could not be measured.
 Commands that read a project take exactly one of --project P.fcproj (headless, the file on disk) or --bridge 127.0.0.1:PORT (the running app, including unsaved edits)."""
 
 TIMELINE_DESC = """\
@@ -75,7 +76,7 @@ Captions laid out to the subtitle rules below, Korean or English, and to the wid
 Sources: --project or --bridge reads the active sequence's transcript, whose words are already in sequence time (trims, speed changes, ripple deletes and reused clips included); --transcript reads a transcribe line with no project, for captions on the source media as it is, in media time, with `next` giving only the file; --cues reads cues written elsewhere, such as a translation you wrote as SubRip: a cue whose line count, line lengths and width meet the rules and whose time is within --max keeps its lines, with only end punctuation cleaned, and any other is laid out again; a kept cue too short or too fast shows in `violations`. Either way a cue stays inside its own time, on whole frames (a source cue shorter than a frame still gets one, reported as short), so showing a translated cue on into the silence after it is done by its times in the SubRip. The one exception is --speech: for cues timed from a transcript, such as a translation, pass that transcript as --speech so each cue also stays up half a second after its speech, past its time in IN.srt if need be; without it a cue ends by the end of its time in IN.srt, to the frame.
 Width: FilmCraft draws captions in the track's font at SemiBold, at size x frame height / 1080 pixels (so size 54 is 96 px in a 1080x1920 frame), and wraps any line wider than 0.9 x frame width at its spaces. This command measures each line in that face (Pillow) and wraps earlier when needed, so a cue it writes stays within its lines. That holds only if the track gets the same style: captions.import makes a new track in the default style (Inter, which has no Hangul, at 54), so always follow it with the captions.setStyle in `next`. Defaults: font {captions.DEFAULT_FONT}; landscape size 54, margin 0.08; vertical size 40, margin 0.40 (two lines clear the bottom UI and the Reels corner of every platform in frames --help).
 Prints: {{"cues", "style": {{font, size, margin, anchor}}, "max_line_units" (what fits a line at this size), "width": {{source: font|estimate, face, px, max_line_px}}, "violations": [{{cue, kind: cps|short|long_line, value, text}}], "out", "notes", "next": [the import command, the setStyle command]}}.
-A cps violation cannot be fixed by timing when the next cue follows at once: shorten that cue's text (in --cues mode, rewrite the translation more tightly and run again). After importing, check that the import result's `warnings` is empty.
+A cps violation cannot be fixed by timing when the next cue follows at once: shorten that cue's text (in --cues mode, rewrite the translation more tightly and run again with a new --out: an existing one is refused). After importing, check that the import result's `warnings` is empty.
 Exits: 0 written (violations do not fail); 2 no transcript in the active sequence, an unreadable or empty --cues, --transcript or --speech file, or the command line must change (--speech without --cues, a --linger or --max so large that no SubRip time can hold the end); 1 filmcraft-cli failed.
 
 """
@@ -116,7 +117,7 @@ Exits: 0 every required check passed; 1 a required check failed; 2 the command l
 WAVEFORM_DESC = f"""\
 Look at sound you cannot hear: each --at window drawn as a waveform above a 0 to 8 kHz spectrogram with a grid at each second, and each --words file as a row of labelled boxes on the same time axis. A column means a time, so a box and the sound under it can be compared directly.
 Reading it: voiced sound shows as stacked harmonics; unvoiced sound such as s or f shows as noise high in the band. A word's box should start at that word's first energy. Over music or a crowd, a box and energy lining up does not prove a voice: the energy may not be the voice.
-Sources: --words takes transcript.set lines (from transcribe, with or without an item) and SubRip files, and reads their times as seconds of MEDIA: a source file takes media-time transcripts, an exported file takes sequence-time captions. To see an engine's own times from a raw reply, make a line first with transcribe MEDIA --from-json RAW.json --snap off --out X.jsonl, which costs nothing.
+Sources: --words takes transcript.set lines (from transcribe, with or without an item) and SubRip files, and reads their times as seconds of MEDIA: a source file takes media-time transcripts, an exported file takes sequence-time captions. To see an engine's own times from a raw reply, make a line first with transcribe MEDIA --from-json RAW.json --snap off --out X.raw.jsonl (a name of its own beside the snapped transcript), which costs nothing.
 Prints: {{"sheet", "width", "windows": [{{"start", "end", "y": {{"wave", "spectrum", "rows"}} ([top, bottom) in sheet pixels), "speech": [[start, end]] (the same speech measurement transcribe uses, in seconds, so you can often decide before opening the picture; empty for a window with no speech, or when the whole file's level is too flat to measure; a span over music proves nothing), "rows": [{{"source", "count", "first_start", "last_end"}}] (per --words file, how many of its items overlap the window and where the first starts and the last ends, null when none; the items themselves are in that file and labelled on the sheet)}}], "notes"}}. Read the sheet image to see it.
 Exits: 0 written; 2 no window, more than {waveform.MAX_WINDOWS} windows, a window under {waveform.MIN_WINDOW_SECONDS} s, over {waveform.MAX_WINDOW_SECONDS} s or outside the media, more than {waveform.MAX_SOURCES} --words files, one that cannot be read, or media with no audio; 1 ffmpeg is missing or failed.
 """
@@ -125,7 +126,7 @@ Exits: 0 written; 2 no window, more than {waveform.MAX_WINDOWS} windows, a windo
 def new_file(text: str) -> Path:
     """An --out that must not exist yet: a later call does not overwrite what an earlier one returned, such as a SubRip the user corrected or a sheet already read."""
     path = Path(text)
-    if path.exists():
+    if os.path.lexists(path):   # a link whose target is gone is still something there
         raise argparse.ArgumentTypeError(f"{text} already exists: give a new name (an earlier result is never overwritten)")
     return path
 
@@ -211,7 +212,7 @@ def build_parser() -> argparse.ArgumentParser:
     pick = p.add_mutually_exclusive_group(required=True)
     pick.add_argument("--at", nargs="+", metavar="T", help="times: seconds (12.5) or timecode (00:00:12:15) at the sequence's or file's rate")
     pick.add_argument("--cuts", action="store_true", help="the first frame of every video clip, or, where a transition covers that frame, the first frame after the transition, so a tile shows the shot rather than a mix (needs --project)")
-    pick.add_argument("--every", type=float, metavar="SEC", help="one frame every SEC seconds from the start")
+    pick.add_argument("--every", type=positive, metavar="SEC", help="one frame every SEC seconds from the start")
     p.add_argument("--overlay", choices=[*frames.SAFE_ZONES, "all"], help="draw a vertical platform's UI areas and safe box (9:16 frames only)")
     p.add_argument("--cols", type=int, default=4, metavar="N", help="tiles per row (default 4)")
     p.add_argument("--width", type=int, metavar="PX", help="width of one tile (default 480 landscape, 320 vertical)")
@@ -246,7 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("transcribe", help="speech to a word-timed transcript.set line, from Whisper here or a model through OpenRouter", description=TRANSCRIBE_DESC, formatter_class=fmt)
     p.add_argument("media", type=Path, metavar="MEDIA", help="the media file the project item points at")
-    p.add_argument("--out", type=Path, required=True, metavar="X.jsonl", help="where to write the transcript.set line (siblings .txt and the raw reply go next to it); must not exist yet")
+    p.add_argument("--out", type=new_file, required=True, metavar="X.jsonl", help="where to write the transcript.set line, a .jsonl (siblings .txt and the raw reply go next to it); must not exist yet")
     src = p.add_mutually_exclusive_group()
     src.add_argument("--engine", choices=["local", "openrouter"], help="where the words come from (default openrouter); see above")
     src.add_argument("--from-json", type=Path, metavar="RAW.json", help="reuse a raw reply from an earlier run instead of recognising again")
@@ -313,11 +314,11 @@ def run_qc(a) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
     try:
+        args = build_parser().parse_args(argv)   # inside: an --out check asks the file system, which can refuse the name
         out = args.run(args)
     except InputError as e:
-        print(json.dumps({"error": str(e), "help": f"cli.py {args.command} --help"}, ensure_ascii=False))
+        print(json.dumps({"error": str(e), "help": f"cli.py {args.command} --help"}, ensure_ascii=False))   # raised only by a command, after parsing
         return EXIT_USAGE
     except ToolError as e:
         print(json.dumps(e.as_json(), ensure_ascii=False))

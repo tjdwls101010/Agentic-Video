@@ -20,7 +20,37 @@ def test_an_output_that_cannot_be_written_is_reported_as_json_with_exit_1(tmp_pa
     """/dev/null is a file, so nothing can be made under it: the system refuses, not the command line."""
     code, out, raw, err = skill("captions", "--transcript", str(transcript(tmp_path / "t.jsonl")), "--out", "/dev/null/c.srt", cwd=tmp_path)
     assert code == 1 and out is not None, raw + err
-    assert "/dev/null" in out["error"] and "Traceback" not in err   # names the path the system refused (here the folder that cannot be made)
+    assert set(out) == {"error"} and "/dev/null" in out["error"] and "Traceback" not in err   # names the path the system refused (here the folder that cannot be made)
+
+
+def test_a_name_the_system_refuses_while_the_arguments_are_read_is_json_too(tmp_path):
+    """The --out check itself asks the file system; a name too long for it fails there, before the command runs."""
+    code, out, raw, err = skill("captions", "--transcript", str(transcript(tmp_path / "t.jsonl")), "--out", str(tmp_path / ("a" * 300 + ".srt")), cwd=tmp_path)
+    assert code == 1 and out is not None and set(out) == {"error"} and "too long" in out["error"], raw + err
+
+
+def test_a_link_left_at_out_is_refused_even_when_its_target_is_gone(tmp_path):
+    """A dangling link at --out is still something there: writing through it would create a file somewhere else."""
+    (tmp_path / "c.srt").symlink_to(tmp_path / "elsewhere.srt")
+    code, out, raw, err = skill("captions", "--transcript", str(transcript(tmp_path / "t.jsonl")), "--out", str(tmp_path / "c.srt"), cwd=tmp_path)
+    assert code == 2 and "already exists" in out["error"] and not (tmp_path / "elsewhere.srt").exists()
+
+
+@needs_ffmpeg
+def test_transcribe_needs_a_jsonl_out_so_its_text_file_cannot_replace_it(tmp_path):
+    """With --out x.txt the transcript line and its text file would be the same file."""
+    movie = make_av(tmp_path / "m.mp4", 12, rate="30", size="320x180")
+    fixture = Path(__file__).parent / "fixtures/say_ko.scribe.json"
+    code, out, raw, err = skill("transcribe", str(movie), "--out", str(tmp_path / "x.txt"), "--from-json", str(fixture), cwd=tmp_path)
+    assert code == 2 and ".jsonl" in out["error"] and not (tmp_path / "x.txt").exists()
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("args", [["--at", "inf"], ["--at", "nan"], ["--every", "inf"], ["--every", "0"]])
+def test_frames_refuses_a_time_that_names_no_frame(tmp_path, args):
+    movie = make_av(tmp_path / "m.mp4", 2, rate="30", size="320x180")
+    code, out, raw, err = skill("frames", "--media", str(movie), *args, "--out", str(tmp_path / "f.png"), cwd=tmp_path)
+    assert code == 2 and out is not None and "error" in out, raw + err
 
 
 def kept(path: Path) -> Path:

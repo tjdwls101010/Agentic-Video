@@ -861,7 +861,7 @@ def test_snap_off_on_whisper_leaves_its_edges(tmp_path):
 def test_help_owns_the_engine_choice_keys_and_correction():
     code, _, raw, err = skill("transcribe", "--help")
     assert code == 0
-    for word in ("--engine", "--from-json", "--diarize", "--no-zdr", "--snap", "--chunk", "--item", "compressed", "low_prob", "unmatched", "repeat", "no_speech", "cost_usd", str(openrouter.KEY_FILE.name), "params.item", "Prints:", "Exits:", "one English documentary", "default openrouter"):
+    for word in ("--engine", "--from-json", "--diarize", "--no-zdr", "--snap", "--chunk", "--item", "compressed", "low_prob", "unmatched", "repeat", "no_speech", "cost_usd", str(openrouter.KEY_FILE.name), "params.item", "Prints:", "Exits:", "one English documentary", "default openrouter", "numbers its speakers in each piece afresh", "leaves a model it cannot use", "X.review.json or the raw reply already exists"):
         assert word in raw, word
 
 

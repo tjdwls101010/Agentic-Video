@@ -42,6 +42,8 @@ def judge(m: Measurements, target: str, expect_size: tuple[int, int] | None = No
 
     def add(name, value, expected, tolerance, ok, reason=None, level=None):
         lv = level or t.get(name, "info")
+        if ok is None and not reason:
+            reason = "not measured: the file does not report it"
         rows.append(_row(name, value, expected, tolerance, lv, ok, reason))
         if lv == "warn" and ok is not True:
             warn_names.add(name)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import sys
@@ -31,7 +32,7 @@ MIN_CHUNK = 1.0
 def _refuse_existing(*paths: Path) -> None:
     """A corrected transcript, its text and review files, and a paid reply are not replaced by accident: every file this run would write is checked before anything is recognised."""
     for p in paths:
-        if p.exists():
+        if os.path.lexists(p):
             raise InputError(f"{p} already exists and may hold corrections or a paid reply: give another --out or delete it first")
 
 
@@ -107,6 +108,8 @@ def _lines_text(words: list[Word], events) -> str:
 def transcribe(media: Path, out: Path, *, engine: str | None = None, from_json: Path | None = None, item: int | None = None, language: str | None = None, model: str | None = None,
                diarize: bool = False, zdr: bool = True, snap_mode: str = "auto", max_shift: float = 0.5, chunk: float | None = None) -> dict:
     """`engine` None means the default, openrouter, unless `from_json` reuses an earlier reply, which needs no engine."""
+    if out.suffix != ".jsonl":
+        raise InputError(f"--out {out.name}: give a .jsonl name; the text file and the raw reply are written beside it under the same stem, and any other suffix could make one of them the transcript itself")
     engine = None if from_json is not None else engine or "openrouter"
     if engine != "openrouter":
         sends = {"--diarize": diarize, "--no-zdr": not zdr, "--chunk": chunk is not None}
