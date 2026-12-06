@@ -68,3 +68,14 @@ def test_transcribe_refuses_before_recognising_when_a_sibling_it_writes_exists(t
     code, out, raw, err = skill("transcribe", str(movie), "--out", str(tmp_path / "x.jsonl"), "--from-json", str(fixture), "--snap", "off", cwd=tmp_path)
     assert code == 2 and sibling in out["error"] and not (tmp_path / "x.jsonl").exists()
     assert (tmp_path / sibling).read_text() == "an earlier result\n"
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("args, flag", [(["--engine", "local", "--diarize"], "--diarize"), (["--engine", "local", "--no-zdr"], "--no-zdr"),
+                                        (["--from-json", "RAW", "--chunk", "5"], "--chunk")])
+def test_transcribe_refuses_openrouter_only_flags_with_another_source(tmp_path, args, flag):
+    """Only OpenRouter receives a request, so a flag that shapes the request means nothing to Whisper here or to a reply read again; nothing is written."""
+    movie = make_av(tmp_path / "m.mp4", 2, rate="30", size="320x180")
+    args = [str(Path(__file__).parent / "fixtures/say_ko.scribe.json") if a == "RAW" else a for a in args]
+    code, out, raw, err = skill("transcribe", str(movie), "--out", str(tmp_path / "x.jsonl"), *args, cwd=tmp_path)
+    assert code == 2 and flag in out["error"] and "openrouter" in out["error"] and not list(tmp_path.glob("x.*"))

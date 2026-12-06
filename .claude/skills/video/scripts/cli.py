@@ -287,13 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_transcribe(a) -> dict:
-    engine = None if a.from_json else a.engine or "openrouter"
-    if engine != "openrouter":
-        sends = {"--diarize": a.diarize, "--no-zdr": not a.zdr, "--chunk": a.chunk is not None}
-        used = [flag for flag, on in sends.items() if on]
-        if used:
-            raise InputError(f"{', '.join(used)} only apply to --engine openrouter, because nothing else sends a request")
-    return transcribe.transcribe(a.media.resolve(), a.out.resolve(), engine=engine, from_json=a.from_json.resolve() if a.from_json else None, item=a.item, language=a.language, model=a.model,
+    return transcribe.transcribe(a.media.resolve(), a.out.resolve(), engine=a.engine, from_json=a.from_json.resolve() if a.from_json else None, item=a.item, language=a.language, model=a.model,
                                  diarize=a.diarize, zdr=a.zdr, snap_mode=a.snap_mode, max_shift=a.max_shift, chunk=a.chunk)
 
 

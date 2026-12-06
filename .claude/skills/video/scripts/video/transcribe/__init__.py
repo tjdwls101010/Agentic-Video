@@ -106,6 +106,13 @@ def _lines_text(words: list[Word], events) -> str:
 
 def transcribe(media: Path, out: Path, *, engine: str | None = None, from_json: Path | None = None, item: int | None = None, language: str | None = None, model: str | None = None,
                diarize: bool = False, zdr: bool = True, snap_mode: str = "auto", max_shift: float = 0.5, chunk: float | None = None) -> dict:
+    """`engine` None means the default, openrouter, unless `from_json` reuses an earlier reply, which needs no engine."""
+    engine = None if from_json is not None else engine or "openrouter"
+    if engine != "openrouter":
+        sends = {"--diarize": diarize, "--no-zdr": not zdr, "--chunk": chunk is not None}
+        used = [flag for flag, on in sends.items() if on]
+        if used:
+            raise InputError(f"{', '.join(used)} only apply to --engine openrouter, because nothing else sends a request")
     if chunk is not None and chunk < MIN_CHUNK:
         raise InputError(f"--chunk {chunk:g}: a piece must be at least {MIN_CHUNK:g} s")
     info = ffmpeg.probe(media)
