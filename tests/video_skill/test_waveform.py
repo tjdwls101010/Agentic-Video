@@ -133,10 +133,9 @@ def test_rows_report_only_what_overlaps_the_window_from_either_format(tmp_path):
     code, res, raw, err = run(tmp_path, audio, "--at", "1-3", "--words", str(a), str(b))
     assert code == 0, raw + err
     rows = res["windows"][0]["rows"]
-    assert [r["source"] for r in rows] == ["a.jsonl", "b.srt"]
-    assert [i["text"] for i in rows[0]["items"]] == ["inside", "across"]
-    assert rows[0]["items"][1] == {"text": "across", "start": 2.8, "end": 3.2}
-    assert [i["text"] for i in rows[1]["items"]] == ["자막 둘째 줄"]
+    # stdout counts what each row holds and where it starts and ends; the words themselves are in the files given and drawn on the sheet
+    assert rows == [{"source": "a.jsonl", "count": 2, "first_start": 1.0, "last_end": 3.2},   # "inside" and "across"
+                    {"source": "b.srt", "count": 1, "first_start": 1.0, "last_end": 2.0}]      # the cue at 1-2 s, its two lines one item
 
 
 def test_a_source_with_nothing_in_a_window_is_noted(tmp_path):
@@ -146,6 +145,7 @@ def test_a_source_with_nothing_in_a_window_is_noted(tmp_path):
     code, res, raw, err = run(tmp_path, audio, "--at", "1-3", "--words", str(a))
     assert code == 0, raw + err
     assert any("a.jsonl" in n for n in res["notes"])
+    assert res["windows"][0]["rows"] == [{"source": "a.jsonl", "count": 0, "first_start": None, "last_end": None}]
 
 
 def test_a_transcribe_line_without_an_item_is_readable(tmp_path):
@@ -154,7 +154,9 @@ def test_a_transcribe_line_without_an_item_is_readable(tmp_path):
     assert code == 0, raw + err
     code, res, raw, err = run(tmp_path, audio, "--at", "0-3", "--words", str(tmp_path / "x.jsonl"))
     assert code == 0, raw + err
-    assert [i["text"] for i in res["windows"][0]["rows"][0]["items"]][:2] == ["오늘은", "편집"]
+    first = json.loads((tmp_path / "x.jsonl").read_text())["params"]["transcript"]["words"][0]
+    row = res["windows"][0]["rows"][0]
+    assert row["count"] > 1 and row["first_start"] == pytest.approx(first["start"] / TICKS)
 
 
 def test_timecodes_read_at_the_medias_rate(tmp_path):
