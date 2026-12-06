@@ -357,7 +357,7 @@ def test_22_a_file_rewritten_at_the_same_path_is_read_anew(tmp_path):
 
 
 def test_23_a_placed_clip_keeps_the_length_and_streams_read_at_import(tmp_path):
-    """`graphic --help` and its `next` (re-placing after a re-render), and SKILL.md › Where a picture is made: the project keeps the length and sound streams it read when the file was imported. Rewritten at the same path, a longer render still plays only the old length, a shorter one holds its last frame to the old end with its sound silent there, sound added to a silent render is not heard (no sound clip was made), and a render that lost its sound plays silence; `media.refreshChanged` changes none of it. So a placed render whose length or sound changed is cleared and placed again."""
+    """`graphic --help` and its `next` (re-placing after a re-render): the project keeps the length and sound streams it read when the file was imported. Rewritten at the same path, a longer render still plays only the old length, a shorter one holds its last frame to the old end with its sound silent there, sound added to a silent render is not heard (no sound clip was made), and a render that lost its sound plays silence; `media.refreshChanged` changes none of it. So a placed render whose length or sound changed is cleared and placed again."""
     ffmpeg("-f", "lavfi", "-i", "color=c=black:s=640x360:r=30:d=6", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tmp_path / "bg.mp4"))
 
     def place(name, seconds, tone):
@@ -573,7 +573,7 @@ def test_36_without_ids_a_clips_command_is_refused_and_an_optional_target_means_
 # -- Working files -------------------------------------------------------------------------------------------------------
 
 def test_37_a_moved_piece_folder_is_offline_until_relinked(tmp_path):
-    """SKILL.md › Working files: FilmCraft stores media by absolute path, so a piece folder renders in place; moved elsewhere, FilmCraft refuses to render the offline media, and `media.autoRelink` reconnects it."""
+    """SKILL.md › The pieces and their record: FilmCraft stores media by absolute path, so a piece folder renders in place; moved elsewhere, FilmCraft refuses to render the offline media, and `media.autoRelink` reconnects it."""
     piece = tmp_path / "piece"
     (piece / "assets").mkdir(parents=True)
     ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(piece / "assets/clip.mp4"))
