@@ -64,8 +64,13 @@ def declared_all(init: Path):
 
 # -- checks: each takes the scripts directory (and a tests directory) and returns violations as strings --------------------
 
+def _empty_hidden_dir(p: Path) -> bool:
+    """A tool's empty state folder (a session started inside `scripts/` leaves `.claude/` with nothing in it): machine litter like `__pycache__`."""
+    return p.is_dir() and p.name.startswith(".") and not any(f.is_file() for f in p.rglob("*"))
+
+
 def check_top_level(scripts: Path) -> list[str]:
-    names = {p.name for p in scripts.iterdir() if p.name != "__pycache__" and not p.name.startswith(".")}
+    names = {p.name for p in scripts.iterdir() if p.name not in ("__pycache__", ".DS_Store") and not _empty_hidden_dir(p)}
     return [] if names == {"cli.py", PKG} else [f"scripts/ holds {sorted(names)}, expected ['cli.py', '{PKG}']"]
 
 
@@ -90,7 +95,8 @@ def check_relative_imports(scripts: Path) -> list[str]:
 def root_attribute_imports(path: Path):
     """`(line, "video.<unit>", ())` for every `<root>.<unit>` reached through `import video` or `import video as v`, so a unit named by attribute is read as imported."""
     tree = ast.parse(path.read_text(), str(path))
-    roots = {a.asname or PKG for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == PKG}
+    # `import video` and `import video.timecode` both bind `video`. 성진: names are not resolved by scope, so a parameter that shadows an import alias is read as the alias; resolve by scope if that ever flags real code.
+    roots = {a.asname or PKG for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == PKG or (a.name.startswith(PKG + ".") and not a.asname)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in roots:
             yield node.lineno, f"{PKG}.{node.attr}", ()
@@ -189,7 +195,7 @@ def check_attribute_reach(scripts: Path, tests: Path | None) -> list[str]:
 
 
 def check_no_sys_path(scripts: Path) -> list[str]:
-    """`cli.py` run directly already has `scripts/` first on sys.path; editing it hides an import bug until the skill runs from elsewhere. Read through any binding: `import sys as s`, `from sys import path`."""
+    """`cli.py` run directly already has `scripts/` first on sys.path; editing it hides an import bug until the skill runs from elsewhere. Read through any binding (`import sys as s`, `from sys import path`), and strict: any touch of `sys.path` is flagged, a read included, since the skill has no reason to read it either."""
     out = []
     for p in py_files(scripts):
         tree = ast.parse(p.read_text())
@@ -210,6 +216,7 @@ TEST_PACKAGES = {"tests", "support", "conftest"}
 
 
 def check_no_test_imports(scripts: Path) -> list[str]:
+    """Static imports only: `importlib.import_module("tests.x")` is not read."""
     return [f"{p.relative_to(scripts)}:{line} the skill imports {name}" for p in py_files(scripts) for line, name, _ in imports(p) if name.split(".")[0] in TEST_PACKAGES]
 
 
@@ -287,6 +294,8 @@ def test_clean_tree_passes(tmp_path):
     ({"cli.py": "from sys import path\npath.append('x')\n"}, "touches sys.path"),
     ({f"{PKG}/ffmpeg/__init__.py": "import video as v\n__all__ = []\ndef f(): v.qc.judge()\n"}, "system ffmpeg imports feature qc"),
     ({f"{PKG}/frames/__init__.py": "import video\n__all__ = []\ndef f(): video.qc.judge()\n"}, "feature frames imports feature qc"),
+    ({f"{PKG}/ffmpeg/__init__.py": "import video.timecode\n__all__ = []\ndef f(): video.qc.judge()\n"}, "system ffmpeg imports feature qc"),
+    ({".extra.py": "x = 1\n"}, "scripts/ holds"),
     ({"cli.py": "from support import skill\n"}, "the skill imports support"),
     ({f"{PKG}/qc/judge.py": "import tests.helpers\ndef judge(): pass\n"}, "the skill imports tests.helpers"),
     ({f"{PKG}/qc/table.json": "{}"}, "not Python: video/qc/table.json"),
