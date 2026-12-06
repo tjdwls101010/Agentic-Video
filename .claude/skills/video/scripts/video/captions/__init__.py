@@ -12,7 +12,7 @@ from video import subrip
 from video.errors import InputError
 from video.filmcraft import Source, read_transcript_line, read_words
 from video.subrip import Cue
-from video.timecode import Rate, seconds
+from video.timecode import Rate
 
 from .fonts import measure_for
 from .layout import Word, _relayout_with_sources, _speech_ends, _timed, layout, linger, relayout, violations
@@ -45,7 +45,7 @@ def make(out: Path, *, project: Path | None = None, bridge: str | None = None, c
         if not seq_words:
             raise InputError("the active sequence has no transcript words; apply one with transcribe first (transcript.set)")
         rate, (w, h) = seq.rate, (seq.width, seq.height)
-        words = [Word(x.text, seconds(x.start), seconds(x.end), x.speaker, x.clip) for x in seq_words]
+        words = [Word(x.text, float(x.start), float(x.end), x.speaker, x.clip) for x in seq_words]
     else:
         rate = Rate.parse(str(fps or 30))
         w, h = frame or (1920, 1080)

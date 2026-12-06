@@ -1,13 +1,15 @@
-"""A sequence as the skill sees it, read from `sequence.inspect` and `captions.list`. Their field names and the Rust debug strings effect values arrive as (`Float(100.0)`, `Vec2(Vec2 { x: 960.0, y: 540.0 })`) stop here."""
+"""A sequence as the skill sees it, read from `sequence.inspect` and `captions.list`. Their field names, their ticks (every time here is exact seconds, a `Fraction`) and the Rust debug strings effect values arrive as (`Float(100.0)`, `Vec2(Vec2 { x: 960.0, y: 540.0 })`) stop here."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from video.timecode import Rate
 
 from .process import Source, run
+from .ticks import seconds
 
 # Effects every clip carries (FilmCraft's intrinsic video and audio attributes); listing them per clip says nothing.
 INTRINSIC = {"motion", "opacity", "time_remap", "volume", "channel_volume", "panner"}
@@ -19,12 +21,12 @@ class Clip:
     item: int
     name: str
     track: str
-    start: int
-    end: int
+    start: Fraction
+    end: Fraction
     start_frame: int
     end_frame: int
-    source_in: int
-    source_out: int
+    source_in: Fraction
+    source_out: Fraction
     speed: float
     reverse: bool
     gain_db: float
@@ -39,8 +41,8 @@ class Clip:
 class Transition:
     track: str
     effect: str
-    start: int
-    duration: int
+    start: Fraction
+    duration: Fraction
     from_clip: int | None
     to_clip: int | None
 
@@ -49,16 +51,16 @@ class Transition:
 class Marker:
     name: str
     kind: str
-    start: int
-    duration: int
+    start: Fraction
+    duration: Fraction
     comment: str
 
 
 @dataclass
 class Caption:
     id: int
-    start: int
-    end: int
+    start: Fraction
+    end: Fraction
     text: str
 
 
@@ -93,10 +95,10 @@ class Sequence:
     drop_frame: bool
     width: int
     height: int
-    duration: int
+    duration: Fraction
     duration_frames: int
-    mark_in: int | None
-    mark_out: int | None
+    mark_in: Fraction | None
+    mark_out: Fraction | None
     video: list[Track]
     audio: list[Track]
     markers: list[Marker]
@@ -132,8 +134,8 @@ def _clip(raw: dict, track: str, width: int, height: int) -> Clip:
     effects = raw.get("effects") or []
     c = Clip(
         id=raw["clip"], item=raw["item"], name=raw.get("name") or "", track=track,
-        start=raw["start"], end=raw["end"], start_frame=raw["startFrame"], end_frame=raw["endFrame"],
-        source_in=raw["sourceIn"], source_out=raw["sourceOut"], speed=float(raw.get("speed", 1.0)), reverse=bool(raw.get("reverse")),
+        start=seconds(raw["start"]), end=seconds(raw["end"]), start_frame=raw["startFrame"], end_frame=raw["endFrame"],
+        source_in=seconds(raw["sourceIn"]), source_out=seconds(raw["sourceOut"]), speed=float(raw.get("speed", 1.0)), reverse=bool(raw.get("reverse")),
         gain_db=float(raw.get("gainDb", 0.0)), enabled=bool(raw.get("enabled", True)),
         effects=[e["effect"] for e in effects if e.get("effect") not in INTRINSIC],
     )
@@ -156,8 +158,12 @@ def _track(raw: dict, label: str, kind: str, width: int, height: int) -> Track:
     return Track(
         label=label, name=raw.get("name") or label, kind=kind, locked=bool(raw.get("locked")), muted=bool(raw.get("muted")), enabled=bool(raw.get("enabled", True)),
         clips=[_clip(c, label, width, height) for c in raw.get("items") or []],
-        transitions=[Transition(label, t.get("effect", ""), t["start"], t["duration"], t.get("from"), t.get("to")) for t in raw.get("transitions") or []],
+        transitions=[Transition(label, t.get("effect", ""), seconds(t["start"]), seconds(t["duration"]), t.get("from"), t.get("to")) for t in raw.get("transitions") or []],
     )
+
+
+def _maybe(t: int | None) -> Fraction | None:
+    return None if t is None else seconds(t)
 
 
 def parse(inspect: dict, captions: dict | None) -> Sequence:
@@ -166,16 +172,16 @@ def parse(inspect: dict, captions: dict | None) -> Sequence:
     w, h = int(st.get("width", 1920)), int(st.get("height", 1080))
     seq = Sequence(
         id=inspect["id"], name=inspect.get("name") or "", rate=Rate(int(fr["num"]), int(fr["den"])), drop_frame=bool(st.get("drop_frame")),
-        width=w, height=h, duration=inspect.get("duration", 0), duration_frames=inspect.get("durationFrames", 0),
-        mark_in=inspect.get("in"), mark_out=inspect.get("out"),
+        width=w, height=h, duration=seconds(inspect.get("duration", 0)), duration_frames=inspect.get("durationFrames", 0),
+        mark_in=_maybe(inspect.get("in")), mark_out=_maybe(inspect.get("out")),
         video=[_track(t, f"V{i + 1}", "video", w, h) for i, t in enumerate(inspect.get("video") or [])],
         audio=[_track(t, f"A{i + 1}", "audio", w, h) for i, t in enumerate(inspect.get("audio") or [])],
-        markers=[Marker(m.get("name") or "", m.get("kind") or "", m["start"], m.get("duration", 0), m.get("comment") or "") for m in inspect.get("markers") or []],
+        markers=[Marker(m.get("name") or "", m.get("kind") or "", seconds(m["start"]), seconds(m.get("duration", 0)), m.get("comment") or "") for m in inspect.get("markers") or []],
     )
     for t in (captions or {}).get("tracks") or []:
         seq.caption_tracks.append(CaptionTrack(
             id=t["id"], label=t.get("label") or "", name=t.get("name") or "", enabled=bool(t.get("enabled", True)), locked=bool(t.get("locked")), style=dict(t.get("style") or {}),
-            captions=[Caption(c["id"], c["start"], c["end"], c.get("text") or "") for c in t.get("captions") or []],
+            captions=[Caption(c["id"], seconds(c["start"]), seconds(c["end"]), c.get("text") or "") for c in t.get("captions") or []],
         ))
     return seq
 
@@ -191,8 +197,8 @@ def read_sequence(source: Source, sequence: int | None = None) -> Sequence:
 class SeqWord:
     """A transcript word where the active sequence shows it (FilmCraft maps media time through each clip's in point and speed, and drops words cut away)."""
     text: str
-    start: int
-    end: int
+    start: Fraction
+    end: Fraction
     speaker: str | None
     clip: int
 
@@ -200,5 +206,5 @@ class SeqWord:
 def read_words(source: Source) -> tuple[Sequence, list[SeqWord]]:
     results = run(source, [("sequence.inspect", {}), ("transcript.inspect", {})])
     seq = parse(results[0], None)
-    words = [SeqWord(w.get("text") or "", w["start"], w["end"], w.get("speaker"), w.get("clip")) for w in (results[1] or {}).get("words") or []]
+    words = [SeqWord(w.get("text") or "", seconds(w["start"]), seconds(w["end"]), w.get("speaker"), w.get("clip")) for w in (results[1] or {}).get("words") or []]
     return seq, words

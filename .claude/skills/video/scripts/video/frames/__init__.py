@@ -34,7 +34,7 @@ def _frame_of(value: str, rate: Rate, drop: bool) -> int:
 def _clear_of_transitions(frame: int, track, rate: Rate) -> int:
     """A clip's first frame, or the first frame after a transition that covers it, so the tile shows the shot and not a mix."""
     for x in track.transitions:
-        a, b = rate.frame_at(x.start), rate.frame_at(x.start + x.duration)
+        a, b = rate.frame_of_seconds(x.start), rate.frame_of_seconds(x.start + x.duration)
         if a <= frame < b:
             return b
     return frame
@@ -91,7 +91,7 @@ def sheet(out: Path, *, project: Path | None = None, media: Path | None = None, 
             f = frames[i]
             if project is not None:
                 # the middle of the frame, so float seconds cannot round into its neighbour
-                return render(project, (rate.tick_of(f) + rate.tick_of(f + 1)) / 2 / 254_016_000_000, paths[i], w / size[0])
+                return render(project, float((rate.start_of(f) + rate.start_of(f + 1)) / 2), paths[i], w / size[0])
             return ffmpeg.extract_frame(media, max(rate.seconds_of(f) - 1e-4, 0), paths[i], w)
 
         with ThreadPoolExecutor(max_workers=4) as pool:

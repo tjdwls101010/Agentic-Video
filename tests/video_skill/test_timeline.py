@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+from fractions import Fraction
 
 import pytest
 
@@ -25,15 +27,17 @@ def test_timecode_from_frame(frame, rate, drop, expected):
     assert timecode.Rate(*rate).timecode(frame, drop=drop) == expected
 
 
-def test_ticks_frames_round_trip_at_ntsc():
+def test_frames_and_exact_seconds_round_trip_at_ntsc():
     r = timecode.Rate(30000, 1001)
-    # one 29.97 frame is 1001/30000 s = 254 016 000 000 × 1001 / 30000 = 8 475 667 200 ticks
-    assert r.tick_of(1) == 8_475_667_200
-    assert r.frame_at(8_475_667_199) == 0 and r.frame_at(8_475_667_200) == 1
-    # a rate whose frame is not a whole number of ticks starts each frame at the ceiling, so frame_at(tick_of(f)) == f
+    step = Fraction(1, TICKS)   # the grid FilmCraft's ticks fall on
+    # one 29.97 frame is 1001/30000 s = 254 016 000 000 x 1001 / 30000 = 8 475 667 200 steps
+    assert r.start_of(1) == Fraction(1001, 30000) == 8_475_667_200 * step
+    assert r.frame_of_seconds(8_475_667_199 * step) == 0 and r.frame_of_seconds(8_475_667_200 * step) == 1
+    assert r.frame_of_seconds(1.001) == 30   # 1.001 s, which binary cannot hold exactly, is frame 30's first instant
+    # a rate whose frame is not a whole number of steps starts each frame at the next step, so frame_of_seconds(start_of(f)) == f
     odd = timecode.Rate(37516, 1000)
-    assert all(odd.frame_at(odd.tick_of(f)) == f for f in range(0, 2000, 7))
-    assert r.frame_at(TICKS * 3) == 89  # 3.000 s falls inside frame 89 (89.91)
+    assert all(odd.frame_of_seconds(odd.start_of(f)) == f and odd.start_of(f) * TICKS == math.ceil(Fraction(f * 1000, 37516) * TICKS) for f in range(0, 2000, 7))
+    assert r.frame_of_seconds(3) == 89  # 3.000 s falls inside frame 89 (89.91)
 
 
 # -- the command --------------------------------------------------------------------------------------------------------

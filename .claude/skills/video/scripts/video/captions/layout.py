@@ -9,7 +9,7 @@ from fractions import Fraction
 from typing import Callable
 
 from video.subrip import Cue
-from video.timecode import TICKS_PER_SECOND, ticks
+from video.timecode import exact
 
 from .rules import Rules, chars, clean_line, is_clause_end, is_sentence_end, units
 
@@ -256,13 +256,13 @@ def _relayout_with_sources(cues: list[Cue], rules: Rules, fps, fits: Fits | None
 
 def _speech_ends(cues: list[Cue], laid: list[int], speech: list[Word]) -> list[float | None]:
     """For cues `relayout` laid out from `cues` (`laid[n]`: the index in `cues` of the one cue n came from), the end of each source cue's speech: the latest end of a word starting within its written time, half a millisecond early included as SubRip rounds to milliseconds. Only the last cue from each source gets it; the earlier pieces of a cue laid out again already end at the next piece, and get None."""
-    # 성진: times arrive as float seconds, exact to the tick for the first two hours or so and possibly a tick off after that, at the window's very edge; carry SubRip milliseconds and transcript ticks through Cue and TranscriptWord if an exact edge ever matters there.
+    # 성진: times arrive as float seconds, exact to the grid step for the first two hours or so and possibly a step off after that, at the window's very edge; carry SubRip milliseconds and transcript ticks through Cue and TranscriptWord if an exact edge ever matters there.
     by_start = sorted(speech, key=lambda w: w.start)
-    starts = [ticks(w.start) for w in by_start]  # whole ticks, as the transcript holds them, so the window's edges compare exactly
-    half_ms = TICKS_PER_SECOND // 2000
+    starts = [exact(w.start) for w in by_start]  # on the exact grid the transcript's ticks fall on, so the window's edges compare exactly
+    half_ms = Fraction(1, 2000)
     ends = []
     for c in cues:
-        lo, hi = bisect.bisect_left(starts, ticks(c.start) - half_ms), bisect.bisect_left(starts, ticks(c.end))
+        lo, hi = bisect.bisect_left(starts, exact(c.start) - half_ms), bisect.bisect_left(starts, exact(c.end))
         ends.append(max((w.end for w in by_start[lo:hi]), default=None))
     last = {src: n for n, src in enumerate(laid)}
     return [ends[src] if last[src] == n else None for n, src in enumerate(laid)]

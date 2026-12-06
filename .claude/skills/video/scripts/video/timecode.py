@@ -1,4 +1,4 @@
-"""Time on a FilmCraft timeline: integer ticks (254 016 000 000 per second), frames at a rational rate, and SMPTE timecode. Frame math matches FilmCraft's own: a tick belongs to the frame that contains it (floor), and a frame starts at the ceiling of its rational boundary, so `frame_at(tick_of(f)) == f` at every rate."""
+"""Time at a frame rate: frames at a rational rate, SMPTE timecode, and seconds read exactly. Times are held on an exact grid of 1/254 016 000 000 s, on which the frame boundaries of every common rate (23.976 to 120) fall on whole steps; a frame holds the instants from its start to the next frame's, and a frame starts at the first grid instant at or after its rational boundary, so `frame_of_seconds(start_of(f)) == f` at every rate. FilmCraft counts in the same unit, so its times land on the grid as they are."""
 
 from __future__ import annotations
 
@@ -8,15 +8,12 @@ from fractions import Fraction
 
 _TC = re.compile(r"^(\d+):(\d{2}):(\d{2})([:;])(\d{2,3})$")
 
-TICKS_PER_SECOND = 254_016_000_000
+_GRID = 254_016_000_000  # steps a second
 
 
-def ticks(seconds: float | Fraction) -> int:
-    return round(Fraction(seconds) * TICKS_PER_SECOND)
-
-
-def seconds(t: int) -> float:
-    return t / TICKS_PER_SECOND
+def exact(seconds: float | Fraction) -> Fraction:
+    """The grid instant nearest `seconds`: a float such as 1.001, which binary cannot hold, becomes the instant it names."""
+    return Fraction(round(Fraction(seconds) * _GRID), _GRID)
 
 
 @dataclass(frozen=True)
@@ -46,18 +43,17 @@ class Rate:
             return str(self.num)
         return f"{self.num / self.den:.3f}".rstrip("0").rstrip(".")
 
-    def frame_at(self, t: int) -> int:
-        return (t * self.num) // (TICKS_PER_SECOND * self.den)
+    def frame_of_seconds(self, s: float | Fraction) -> int:
+        """The frame holding the instant `s` seconds in."""
+        return (round(Fraction(s) * _GRID) * self.num) // (_GRID * self.den)
 
-    def tick_of(self, frame: int) -> int:
-        n = frame * TICKS_PER_SECOND * self.den
-        return -((-n) // self.num)
-
-    def frame_of_seconds(self, s: float) -> int:
-        return self.frame_at(ticks(s))
+    def start_of(self, frame: int) -> Fraction:
+        """The first instant of `frame`, exactly."""
+        n = frame * _GRID * self.den
+        return Fraction(-((-n) // self.num), _GRID)
 
     def seconds_of(self, frame: int) -> float:
-        return seconds(self.tick_of(frame))
+        return float(self.start_of(frame))
 
     @property
     def timecode_base(self) -> int:
