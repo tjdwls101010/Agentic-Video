@@ -75,7 +75,7 @@ def test_04_a_float_time_is_ignored(proj):
 # -- Speech as material --------------------------------------------------------------------------------------------------
 
 def test_11_this_build_cannot_transcribe(proj):
-    """`transcribe --help`: the release build has no speech-to-text, so transcripts come in through transcript.set, yet transcript.downloadModel is enabled and would download a model generate cannot use (not run here: it is about 290 MB)."""
+    """`transcribe --help`: the release build has no speech-to-text, so transcripts come in through transcript.set, yet transcript.downloadModel is enabled and would download a model generate cannot use (not run here: it leaves a large model in FilmCraft's data folder)."""
     d, p = proj
     assert fc_json("describe", "transcript.generate", cwd=d)["enabled"] is False
     r = fc("exec", "transcript.generate", '{"language": "en"}', project=p, cwd=d, check=False)
