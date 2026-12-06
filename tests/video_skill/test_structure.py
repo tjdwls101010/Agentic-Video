@@ -18,7 +18,7 @@ PKG = "video"
 KINDS = {
     "transcribe": "feature", "captions": "feature", "timeline": "feature", "frames": "feature", "qc": "feature", "graphic": "feature", "waveform": "feature", "doctor": "feature",
     "filmcraft": "system", "whisper": "system", "ffmpeg": "system", "mp4": "system", "chrome": "system", "subrip": "system", "openrouter": "system",
-    "timecode": "shared", "errors": "shared", "recognition": "shared", "__init__": "shared",
+    "timecode": "shared", "errors": "shared", "recognition": "shared", "speech": "shared", "__init__": "shared",
 }
 
 # What each kind may import besides its own unit: features rely on systems, stores and shared helpers, systems and stores on shared helpers only, so a feature can change or go without touching the rest.

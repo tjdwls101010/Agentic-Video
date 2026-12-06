@@ -8,6 +8,7 @@ from pathlib import Path
 
 from video import ffmpeg, subrip
 from video.errors import InputError
+from video.speech import MEASURE_HOP, measured
 from video.filmcraft import read_transcript_line
 from video.timecode import Rate
 
@@ -71,7 +72,7 @@ def sheet(media: Path, at: list[str], words: list[Path], out: Path) -> dict:
     rate = Rate(fps.numerator, fps.denominator) if fps else Rate(30)
     windows = _windows(at, rate, info.duration)
     sources = [(path.name, _items(path)) for path in words]
-    speech, _ = ffmpeg.measured_speech(media)
+    speech, _ = measured(ffmpeg.envelope(media, MEASURE_HOP))
     notes: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         drawn = []

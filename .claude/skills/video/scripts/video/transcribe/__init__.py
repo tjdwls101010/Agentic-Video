@@ -12,6 +12,7 @@ from pathlib import Path
 
 from video import ffmpeg, openrouter, whisper
 from video.errors import InputError
+from video.speech import MEASURE_HOP, measured
 from video.filmcraft import TranscriptWord, write_transcript_line
 
 from .chunks import auto_chunk, chunk_limit, plan_chunks
@@ -116,7 +117,7 @@ def transcribe(media: Path, out: Path, *, engine: str | None = None, from_json: 
         openrouter.ready()
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    spans, sound_seconds = ffmpeg.measured_speech(media)
+    spans, sound_seconds = measured(ffmpeg.envelope(media, MEASURE_HOP))
     seconds = info.duration or sound_seconds
     notes: list[str] = []
     cost: float | None = 0
