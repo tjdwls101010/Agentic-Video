@@ -12,7 +12,7 @@ from video import ffmpeg
 from video.errors import InputError
 from video.filmcraft import Source
 
-PLACEHOLDERS = "<item>: the id in the import's `items`; <start s>: where the graphic starts on the timeline, in seconds; <hold ticks>: how long a still stays on screen, in ticks (254016000000 a second); <P.fcproj>: the project to create"
+PLACEHOLDERS = "<item>: the id in the import's `items`; <start s>: where the graphic starts on the timeline, in seconds; <hold s>: how long a still stays on screen, in seconds; <P.fcproj>: the project to create"
 
 
 def shape(path: Path, kind: str) -> dict | None:
@@ -48,7 +48,7 @@ def next_steps(out: Path, kind: str, audio: bool, source: Source | None, sequenc
     else:
         where = f"--project {q(str(source.project))} --save" if source.project is not None else f"--bridge {q(str(source.bridge))}"
         steps = [f"filmcraft-cli {where} exec sequence.open '{{\"item\":{sequence}}}'"] if sequence is not None else []
-        params = '"item":<item>,"track":"new"' + (',"audioTrack":"new"' if audio else "") + ',"seconds":<start s>' + (',"duration":<hold ticks>' if kind == "still" else "")
+        params = '"item":<item>,"track":"new"' + (',"audioTrack":"new"' if audio else "") + ',"seconds":<start s>' + (',"duration":{"seconds":<hold s>}' if kind == "still" else "")
         steps += [f"filmcraft-cli {where} import {q(str(out))}", f"filmcraft-cli {where} exec timeline.place '{{{params}}}'"]
         result = {"steps": steps, "placeholders": PLACEHOLDERS}
     if change is not None:

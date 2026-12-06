@@ -129,15 +129,15 @@ def fc_render(d: Path, p: Path, seconds: float, name: str):
     return Image.open(out).convert("RGB")
 
 
-def place_render(d: Path, p: Path, out: dict, start: float = 0.0, hold_ticks: int | None = None):
+def place_render(d: Path, p: Path, out: dict, start: float = 0.0, hold_s: float | None = None):
     """Run the render's `next` steps with the placeholders filled, as the model would."""
     import shlex
     from support import fc
     item = None
     for step in out["next"]["steps"]:
         step = step.replace("<start s>", f"{start}")
-        if hold_ticks is not None:
-            step = step.replace("<hold ticks>", str(hold_ticks))
+        if hold_s is not None:
+            step = step.replace("<hold s>", str(hold_s))
         if item is not None:
             step = step.replace("<item>", str(item))
         args = shlex.split(step)
@@ -304,7 +304,7 @@ def test_a_placed_still_composites_as_painted_for_the_hold_asked(tmp_path):
     code, out, raw, err = graphic(tmp_path, str(page(tmp_path, SWATCHES)), "--out", str(tmp_path / "g.png"), "--project", str(p))
     assert code == 0, raw + err
     bg = fc_render(tmp_path, p, 1.0, "bg").getpixel((column(w, 1), h // 2))
-    place_render(tmp_path, p, out, start=1.0, hold_ticks=TICKS)
+    place_render(tmp_path, p, out, start=1.0, hold_s=1.0)
     from support import fc_json
     s = fc_json("inspect", "sequence", project=p, cwd=tmp_path)
     [clip] = s["video"][1]["items"]
