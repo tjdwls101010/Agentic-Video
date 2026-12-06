@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +27,10 @@ def _frame_of(value: str, rate: Rate, drop: bool) -> int:
     if _TC.match(value.strip()):
         return rate.frame_of_timecode(value, drop)
     try:
-        return rate.frame_of_seconds(float(value))
+        seconds = float(value)
+        if not math.isfinite(seconds):
+            raise ValueError(value)
+        return rate.frame_of_seconds(seconds)
     except ValueError:
         raise InputError(f"--at {value!r}: give seconds (12.5) or a timecode (00:00:12:15, or 00:00:12;15 drop-frame)")
 
