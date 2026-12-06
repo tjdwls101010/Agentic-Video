@@ -568,3 +568,22 @@ def test_36_without_ids_a_clips_command_is_refused_and_an_optional_target_means_
         [row] = fc_run([line], p, save=False, cwd=d, check=False)
         assert row["ok"] is False and message in row["error"]
     assert fc_json("exec", "timeline.razor", '{"seconds": 3.5}', project=p, cwd=d)["cuts"] == 2
+
+
+# -- Working files -------------------------------------------------------------------------------------------------------
+
+def test_37_a_moved_piece_folder_is_offline_until_relinked(tmp_path):
+    """SKILL.md › Working files: FilmCraft stores media by absolute path, so a piece folder renders in place; moved elsewhere, FilmCraft refuses to render the offline media, and `media.autoRelink` reconnects it."""
+    piece = tmp_path / "piece"
+    (piece / "assets").mkdir(parents=True)
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(piece / "assets/clip.mp4"))
+    fc("--save-as", str(piece / "p.fcproj"), "import", str(piece / "assets/clip.mp4"), cwd=tmp_path)
+    fc("--save", "exec", "file.newSequenceFromClip", '{"items":[1]}', project=piece / "p.fcproj", cwd=tmp_path)
+    assert fc("render", "--seconds", "1", "--out", str(tmp_path / "in_place.png"), project=piece / "p.fcproj", cwd=tmp_path).returncode == 0   # control: in place
+    moved = tmp_path / "moved"
+    piece.rename(moved)
+    p = moved / "p.fcproj"
+    refused = fc("render", "--seconds", "1", "--out", str(tmp_path / "moved.png"), project=p, cwd=tmp_path, check=False)
+    assert refused.returncode != 0 and "offline" in refused.stderr
+    fc("--save", "exec", "media.autoRelink", json.dumps({"from": str(piece), "to": str(moved)}), project=p, cwd=tmp_path)
+    assert fc("render", "--seconds", "1", "--out", str(tmp_path / "relinked.png"), project=p, cwd=tmp_path).returncode == 0
