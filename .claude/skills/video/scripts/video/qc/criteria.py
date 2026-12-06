@@ -47,4 +47,4 @@ Criteria. Level: fail = required (exit 3), warn = advice, info = recorded only. 
     true peak <= -1 dBTP warn  [practice: the notice sets no true-peak limit; the TTA standard it cites was not checked]
     audio present fail; everything else recorded only
   every target: an audio stream is required (fail) [decision]; any --expect-* given is required (fail) on top of the target's own limits; --lufs replaces the loudness target (same bands) when the user mixes to their own level.
-A value that cannot be measured (no audio stream; silence below the -70 LUFS gate) is null with a `reason` and counts as a warning."""
+A value that cannot be measured (no audio stream; silence below the -70 LUFS gate) is null with a `reason`: a required one is listed in `unmeasured` and the file is not passed, an advisory one counts as a warning."""

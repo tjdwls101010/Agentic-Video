@@ -65,14 +65,29 @@ def test_loudness_bands_for_youtube(lufs, verdict):
         assert c["pass"] is False and "integrated_loudness" in r["failed"]
 
 
-def test_unmeasurable_values_are_null_with_a_reason_and_warn():
-    m = qc.Measurements(container="mp4", video_codec="h264", video_profile="High", width=1080, height=1920, fps=30.0, duration=10.0,
-                        audio_codec="aac", audio_profile="LC", sample_rate=48000, channels=2, integrated=None, true_peak=None,
-                        loudness_reason="silent: no audio passes the -70 LUFS absolute gate", moov_first=True, has_elst=False)
-    r = qc.judge(m, "shorts")
+SILENT = dict(container="mp4", video_codec="h264", video_profile="High", width=1080, height=1920, fps=30.0, duration=10.0,
+              audio_codec="aac", audio_profile="LC", sample_rate=48000, channels=2, integrated=None, true_peak=None,
+              loudness_reason="silent: no audio passes the -70 LUFS absolute gate", moov_first=True, has_elst=False)
+
+
+def test_a_required_value_that_cannot_be_measured_is_not_a_pass():
+    """Silence below the gate leaves loudness and true peak unmeasured; both are required for shorts, so the file is not passed: nothing showed it meets them."""
+    r = qc.judge(qc.Measurements(**SILENT), "shorts")
     c = check(r, "integrated_loudness")
     assert c["value"] is None and c["pass"] is None and "silent" in c["reason"]
-    assert "integrated_loudness" in r["warnings"] and r["pass"] is True
+    assert r["unmeasured"] == ["integrated_loudness", "true_peak"] and r["failed"] == [] and r["pass"] is False
+    assert "integrated_loudness" not in r["warnings"]
+
+
+def test_an_advisory_value_that_cannot_be_measured_stays_a_warning():
+    """broadcast-kr requires loudness but only advises on true peak."""
+    r = qc.judge(qc.Measurements(**SILENT), "broadcast-kr")
+    assert r["unmeasured"] == ["integrated_loudness"] and "true_peak" in r["warnings"] and r["pass"] is False
+
+
+def test_everything_measured_and_inside_the_limits_passes_with_nothing_unmeasured():
+    r = qc.judge(qc.Measurements(**{**SILENT, "integrated": -14.0, "true_peak": -2.0, "loudness_reason": None}), "shorts")
+    assert r["pass"] is True and r["unmeasured"] == [] and r["failed"] == []
 
 
 # -- the command on real files -------------------------------------------------------------------------------------------
@@ -98,17 +113,18 @@ def test_a_wrong_master_fails_each_required_check_and_warns_on_advice(tmp_path):
 def test_no_audio_stream_fails_and_loudness_is_null(tmp_path):
     f = av(tmp_path / "mute.mp4", audio=None)
     code, out = run_qc(f, "youtube")
-    assert code == 3 and "audio" in out["failed"]
+    assert code == 3 and "audio" in out["failed"] and out["unmeasured"] == ["integrated_loudness", "true_peak"]
     c = check(out, "integrated_loudness")
     assert c["value"] is None and "no audio stream" in c["reason"]
 
 
-def test_silent_audio_is_unmeasurable_not_minus_infinity(tmp_path):
+def test_silent_audio_is_unmeasured_and_exits_3(tmp_path):
+    """The file has audio, so the required `audio` check passes; it is not passed either, since its loudness could not be measured."""
     f = av(tmp_path / "silent.mp4", audio="silent")
     code, out = run_qc(f, "youtube")
     c = check(out, "integrated_loudness")
-    assert c["value"] is None and "silent" in c["reason"] and "integrated_loudness" in out["warnings"]
-    assert check(out, "true_peak")["value"] is None
+    assert c["value"] is None and "silent" in c["reason"] and check(out, "true_peak")["value"] is None
+    assert code == 3 and out["pass"] is False and out["failed"] == [] and out["unmeasured"] == ["integrated_loudness", "true_peak"]
 
 
 def test_warnings_alone_exit_zero(tmp_path):

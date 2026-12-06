@@ -22,7 +22,7 @@ EXIT_OK, EXIT_TOOL, EXIT_USAGE, EXIT_QC_FAIL = 0, 1, 2, 3
 
 ROOT_EPILOG = """\
 Every command prints one JSON document on stdout; progress and diagnostics go to stderr.
-Exit codes: 0 success; 1 an external tool (filmcraft-cli, ffmpeg, mlx-whisper, OpenRouter, Chrome) failed or is missing, and the JSON carries `error` and `stderr_tail`; 2 the command line must change, and the JSON carries `error` and the `help` to read; 3 only from `qc`, when a required check failed.
+Exit codes: 0 success; 1 an external tool (filmcraft-cli, ffmpeg, mlx-whisper, OpenRouter, Chrome) failed or is missing, and the JSON carries `error` and `stderr_tail`; 2 the command line must change, and the JSON carries `error` and the `help` to read; 3 only from `qc`, when a required check failed or could not be measured.
 Commands that read a project take exactly one of --project P.fcproj (headless, the file on disk) or --bridge 127.0.0.1:PORT (the running app, including unsaved edits)."""
 
 TIMELINE_DESC = """\
@@ -35,9 +35,9 @@ Exits: 0 written; 1 filmcraft-cli failed (no such project, no active sequence, t
 
 QC_DESC = """\
 Measure a rendered file (ffprobe streams, BS.1770 loudness and true peak via ffmpeg ebur128, MP4 box layout) and judge it against one delivery target. Technical QC only: whether cuts land or meaning survived is not judged.
-Prints: {"file", "target", "pass", "failed": [check names], "warnings": [check names], "checks": [{name, value, expected, tolerance, level, pass, reason}]}. `pass` per check is true, false, or null when the value could not be measured (then `reason` says why).
-Exits: 0 nothing required failed (warnings allowed); 3 a required check failed, named in `failed`; 2 the file is missing or not media, or the command line must change; 1 ffmpeg/ffprobe is missing or failed.
-When a loudness fix is needed, re-export with the target: file.exportMedia loudnessLufs, whose -2 dBTP limiter ceiling leaves room for the true peak AAC adds (about 1 dB), or settings.effects.loudness {"enabled": true, "target_lufs", "true_peak_dbtp"} to move that ceiling (without enabled nothing is normalised, and a -1 ceiling can measure above -1 dBTP once encoded). The limiter wins over the integrated target, so a file that still misses after two re-exports is reported with its measurements instead of exported again.
+Prints: {"file", "target", "pass", "failed": [check names], "unmeasured": [check names], "warnings": [check names], "checks": [{name, value, expected, tolerance, level, pass, reason}]}. `pass` per check is true, false, or null when the value could not be measured (then `reason` says why). A required check left null is in `unmeasured`, not in `warnings`, and the file is not passed: nothing showed it meets that requirement. `pass` is true only when `failed` and `unmeasured` are both empty.
+Exits: 0 every required check measured and passed (warnings allowed); 3 a required check failed or could not be measured, named in `failed` or `unmeasured`; 2 the file is missing or not media, or the command line must change; 1 ffmpeg/ffprobe is missing or failed.
+When a loudness fix is needed, re-export with the target: file.exportMedia loudnessLufs, whose -2 dBTP limiter ceiling leaves room for the true peak AAC adds (about 1 dB), or settings.effects.loudness {"enabled": true, "target_lufs", "true_peak_dbtp"} to move that ceiling (without enabled nothing is normalised, and a -1 ceiling can measure above -1 dBTP once encoded). The limiter wins over the integrated target, so a loud mix with high peaks can come back quieter than the target after a re-export.
 
 """
 
