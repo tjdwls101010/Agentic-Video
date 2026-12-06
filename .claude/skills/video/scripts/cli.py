@@ -22,7 +22,7 @@ EXIT_OK, EXIT_TOOL, EXIT_USAGE, EXIT_QC_FAIL = 0, 1, 2, 3
 
 ROOT_EPILOG = """\
 Every command prints one JSON document on stdout; progress and diagnostics go to stderr.
-Exit codes: 0 success; 1 an external tool (filmcraft-cli, ffmpeg, mlx-whisper, OpenRouter, Chrome) failed or is missing, and the JSON carries `error` and `stderr_tail`; 2 the command line must change, and the JSON carries `error` and the `help` to read; 3 only from `qc`, when a required check failed or could not be measured.
+Exit codes: 0 success; 1 an external tool (filmcraft-cli, ffmpeg, mlx-whisper, OpenRouter, Chrome) failed or is missing, and the JSON carries `error` and `stderr_tail`; or the system refused (a file that cannot be read or written), and it carries `error`; or, from `doctor` only, a required check failed, and it carries `ok`, `checks` and `next`; 2 the command line must change, and the JSON carries `error` and the `help` to read; 3 only from `qc`, when a required check failed or could not be measured.
 Commands that read a project take exactly one of --project P.fcproj (headless, the file on disk) or --bridge 127.0.0.1:PORT (the running app, including unsaved edits)."""
 
 TIMELINE_DESC = """\
@@ -319,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     except ToolError as e:
         print(json.dumps(e.as_json(), ensure_ascii=False))
+        return EXIT_TOOL
+    except OSError as e:
+        print(json.dumps({"error": f"{e.strerror or e}: {e.filename}" if e.filename else str(e)}, ensure_ascii=False))
         return EXIT_TOOL
     code = out.pop("_exit", EXIT_OK) if isinstance(out, dict) else EXIT_OK
     print(json.dumps(out, ensure_ascii=False))
