@@ -159,9 +159,9 @@ data/
 └── scripts/
     ├── cli.py               유일한 진입점(파서·도움말·종료 코드)
     └── video/               유일한 패키지
-        ├── transcribe/ waveform/ captions/ timeline/ frames/ qc/ graphic/ doctor/   기능
-        ├── filmcraft/ whisper/ openrouter/ ffmpeg/ mp4/ chrome/ subrip.py   외부 시스템·형식
-        └── recognition.py timecode.py errors.py                                     공용
+        ├── transcribe/ waveform/ captions/ frames/ qc/ graphic/ timeline.py doctor.py   기능
+        ├── filmcraft/ openrouter/ ffmpeg/ chrome/ whisper.py mp4.py subrip.py           외부 시스템·형식
+        └── speech.py recognition.py timecode.py errors.py                              공용
 tests/
 ├── video_skill/             번들 도구 테스트(명령 프로토콜, 순수 코어, 구조 규칙)
 ├── filmcraft_facts/         스킬이 기대는 FilmCraft 동작
@@ -169,7 +169,7 @@ tests/
 .mcp.json                    실행 중인 앱용 브리지 MCP
 ```
 
-기능 유닛은 시스템·상태 유닛과 공용 모듈만, 시스템·상태 유닛은 공용 모듈만 가져다 쓰고, 유닛 밖에서는 `__init__.py`의 `__all__`만 씁니다. 이 규칙은 `tests/video_skill/test_structure.py`가 지킵니다.
+기능 유닛은 시스템·상태 유닛과 공용 모듈만, 시스템·상태 유닛은 공용 모듈만 가져다 쓰고, 유닛 밖에서는 `__init__.py`의 `__all__`(모듈이면 밑줄 없는 이름)만 씁니다. FilmCraft의 시간 단위(틱)는 `filmcraft/` 안에서 초로 바뀝니다. 이 규칙은 `tests/video_skill/test_structure.py`가 지킵니다.
 
 ## 테스트
 
