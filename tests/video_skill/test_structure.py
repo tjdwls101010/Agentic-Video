@@ -1,4 +1,4 @@
-"""The skill's tree is an interface read before any file, so its shape is checked here rather than described: `scripts/` holds `cli.py` and one package, `video/`; every top-level name in the package has a kind in `KINDS`; imports point only the way the kinds allow; nothing outside a unit (`cli.py`, another unit, a test) reaches past the unit's interface; and no skill file edits `sys.path`.
+"""The skill's tree is an interface read before any file, so its shape is checked here rather than described: `scripts/` holds `cli.py` and one package, `video/`; every top-level name in the package has a kind in `KINDS`; imports point only the way the kinds allow, through any binding; nothing outside a unit (`cli.py`, another unit, a test) reaches past the unit's interface; the skill imports nothing from the tests; no skill file edits `sys.path`; and `scripts/` holds only Python, apart from the one key file named in `ALLOWED_FILES`.
 
 A unit's interface is its `__init__.py`'s `__all__` for a subpackage and its names without a leading underscore for a module. Every check is a function of a tree, so each one is also run against a small tree built to break it."""
 
@@ -87,12 +87,21 @@ def check_relative_imports(scripts: Path) -> list[str]:
     return out
 
 
+def root_attribute_imports(path: Path):
+    """`(line, "video.<unit>", ())` for every `<root>.<unit>` reached through `import video` or `import video as v`, so a unit named by attribute is read as imported."""
+    tree = ast.parse(path.read_text(), str(path))
+    roots = {a.asname or PKG for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == PKG}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in roots:
+            yield node.lineno, f"{PKG}.{node.attr}", ()
+
+
 def check_direction(scripts: Path) -> list[str]:
     package = scripts / PKG
     out = []
     for p in py_files(package):
         src = unit_of(p, package)
-        for line, name, _ in imports(p):
+        for line, name, _ in [*imports(p), *root_attribute_imports(p)]:
             parts = name.split(".")
             if parts[0] == "cli":
                 out.append(f"{p.relative_to(scripts)}:{line} the package imports cli")
@@ -180,20 +189,47 @@ def check_attribute_reach(scripts: Path, tests: Path | None) -> list[str]:
 
 
 def check_no_sys_path(scripts: Path) -> list[str]:
-    """`cli.py` run directly already has `scripts/` first on sys.path; editing it hides an import bug until the skill runs from elsewhere."""
+    """`cli.py` run directly already has `scripts/` first on sys.path; editing it hides an import bug until the skill runs from elsewhere. Read through any binding: `import sys as s`, `from sys import path`."""
     out = []
     for p in py_files(scripts):
-        for node in ast.walk(ast.parse(p.read_text())):
-            if isinstance(node, ast.Attribute) and node.attr == "path" and isinstance(node.value, ast.Name) and node.value.id == "sys":
-                out.append(f"{p.relative_to(scripts)}:{node.lineno} touches sys.path")
+        tree = ast.parse(p.read_text())
+        mods = {a.asname or "sys" for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == "sys"}
+        where = f"{p.relative_to(scripts)}"
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr == "path" and isinstance(node.value, ast.Name) and node.value.id in mods:
+                out.append(f"{where}:{node.lineno} touches sys.path")
+            if isinstance(node, ast.ImportFrom) and node.module == "sys" and any(a.name == "path" for a in node.names):
+                out.append(f"{where}:{node.lineno} touches sys.path")
             if isinstance(node, ast.Attribute) and node.attr == "addsitedir":
-                out.append(f"{p.relative_to(scripts)}:{node.lineno} calls site.addsitedir")
+                out.append(f"{where}:{node.lineno} calls site.addsitedir")
+    return out
+
+
+# Tests and their helpers live outside the skill, which must run from its own folder.
+TEST_PACKAGES = {"tests", "support", "conftest"}
+
+
+def check_no_test_imports(scripts: Path) -> list[str]:
+    return [f"{p.relative_to(scripts)}:{line} the skill imports {name}" for p in py_files(scripts) for line, name, _ in imports(p) if name.split(".")[0] in TEST_PACKAGES]
+
+
+# The only file under scripts/ that is not Python: the OpenRouter key, kept beside the code that reads it by the owner's decision (git ignores it). Bytecode caches and Finder's .DS_Store are machine litter, not part of the tree.
+ALLOWED_FILES = {f"{PKG}/openrouter/.env"}
+
+
+def check_only_python(scripts: Path) -> list[str]:
+    out = []
+    for p in sorted(scripts.rglob("*")):
+        rel = p.relative_to(scripts)
+        if p.is_dir() or "__pycache__" in rel.parts or p.name == ".DS_Store" or p.suffix == ".py" or rel.as_posix() in ALLOWED_FILES:
+            continue
+        out.append(f"scripts/ holds a file that is not Python: {rel.as_posix()}")
     return out
 
 
 def all_violations(scripts: Path, tests: Path | None) -> list[str]:
     return (check_top_level(scripts) + check_kinds(scripts) + check_relative_imports(scripts) + check_direction(scripts)
-            + check_interfaces(scripts, tests) + check_attribute_reach(scripts, tests) + check_no_sys_path(scripts))
+            + check_interfaces(scripts, tests) + check_attribute_reach(scripts, tests) + check_no_sys_path(scripts) + check_no_test_imports(scripts) + check_only_python(scripts))
 
 
 # -- the real tree ----------------------------------------------------------------------------------------------------------
@@ -247,6 +283,15 @@ def test_clean_tree_passes(tmp_path):
     ({f"{PKG}/qc/__init__.py": "from .judge import judge\n"}, "has no literal __all__"),
     ({f"{PKG}/qc/judge.py": "from ..ffmpeg import probe\n"}, "relative import leaves its unit"),
     ({"cli.py": "import sys\nsys.path.insert(0, 'x')\n"}, "touches sys.path"),
+    ({"cli.py": "import sys as s\ns.path.append('x')\n"}, "touches sys.path"),
+    ({"cli.py": "from sys import path\npath.append('x')\n"}, "touches sys.path"),
+    ({f"{PKG}/ffmpeg/__init__.py": "import video as v\n__all__ = []\ndef f(): v.qc.judge()\n"}, "system ffmpeg imports feature qc"),
+    ({f"{PKG}/frames/__init__.py": "import video\n__all__ = []\ndef f(): video.qc.judge()\n"}, "feature frames imports feature qc"),
+    ({"cli.py": "from support import skill\n"}, "the skill imports support"),
+    ({f"{PKG}/qc/judge.py": "import tests.helpers\ndef judge(): pass\n"}, "the skill imports tests.helpers"),
+    ({f"{PKG}/qc/table.json": "{}"}, "not Python: video/qc/table.json"),
+    ({f"{PKG}/qc/.hidden": "x"}, "not Python: video/qc/.hidden"),
+    ({f"{PKG}/.env": "K=1"}, "not Python: video/.env"),
     ({f"{PKG}/timecode.py": "import cli\n"}, "the package imports cli"),
 ])
 def test_each_check_catches_its_break(tmp_path, files, expected):
@@ -263,6 +308,11 @@ def test_a_store_importing_past_shared_helpers_is_caught(tmp_path, monkeypatch, 
     monkeypatch.setitem(KINDS, "ledger", "store")
     found = all_violations(make_tree(tmp_path, {f"{PKG}/ledger/__init__.py": body}), None)
     assert any(expected in v for v in found), found
+
+
+def test_the_key_file_and_machine_litter_pass(tmp_path):
+    scripts = make_tree(tmp_path, {f"{PKG}/openrouter/__init__.py": "__all__ = []\n", f"{PKG}/openrouter/.env": "OPENROUTER_API_KEY=x\n", f"{PKG}/.DS_Store": "", f"{PKG}/qc/__pycache__/judge.cpython-313.pyc": ""})
+    assert check_only_python(scripts) == []
 
 
 def test_a_test_reaching_past_an_interface_is_caught(tmp_path):
